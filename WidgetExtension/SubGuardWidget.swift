@@ -13,23 +13,6 @@ struct RefreshWidgetIntent: AppIntent {
     }
 }
 
-struct SubGuardWidgetItem: Identifiable {
-    let id: UUID
-    let name: String
-    let formattedPrice: String
-    let countdown: String
-    let renewalDateShort: String
-    let colorHex: String
-    let iconName: String
-    let isFreeTrial: Bool
-    let daysRemaining: Int
-    let cycleProgress: Double
-
-    var deepLinkURL: URL {
-        URL(string: "subguard://subscription/\(id.uuidString)")!
-    }
-}
-
 struct SubGuardEntry: TimelineEntry {
     let date: Date
     let monthlyTotalFormatted: String
@@ -37,6 +20,31 @@ struct SubGuardEntry: TimelineEntry {
     let activeCount: Int
     let upcomingItems: [SubGuardWidgetItem]
     let averageCycleProgress: Double
+
+    init(snapshot: SubGuardWidgetSnapshot) {
+        self.date = snapshot.date
+        self.monthlyTotalFormatted = snapshot.monthlyTotalFormatted
+        self.yearlyTotalFormatted = snapshot.yearlyTotalFormatted
+        self.activeCount = snapshot.activeCount
+        self.upcomingItems = snapshot.upcomingItems
+        self.averageCycleProgress = snapshot.averageCycleProgress
+    }
+
+    init(
+        date: Date,
+        monthlyTotalFormatted: String,
+        yearlyTotalFormatted: String,
+        activeCount: Int,
+        upcomingItems: [SubGuardWidgetItem],
+        averageCycleProgress: Double
+    ) {
+        self.date = date
+        self.monthlyTotalFormatted = monthlyTotalFormatted
+        self.yearlyTotalFormatted = yearlyTotalFormatted
+        self.activeCount = activeCount
+        self.upcomingItems = upcomingItems
+        self.averageCycleProgress = averageCycleProgress
+    }
 }
 
 struct SubGuardProvider: TimelineProvider {
@@ -48,83 +56,14 @@ struct SubGuardProvider: TimelineProvider {
         if context.isPreview {
             completion(sampleEntry())
         } else {
-            completion(loadEntry())
+            completion(SubGuardEntry(snapshot: SubGuardWidgetSnapshotBuilder.loadFromSharedStore()))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SubGuardEntry>) -> Void) {
-        let entry = loadEntry()
+        let entry = SubGuardEntry(snapshot: SubGuardWidgetSnapshotBuilder.loadFromSharedStore())
         let nextUpdate = Calendar.current.date(byAdding: .hour, value: 4, to: Date()) ?? Date()
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
-    }
-
-    private func loadEntry() -> SubGuardEntry {
-        let container = SharedModelContainer.makeContainer()
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<Subscription>()
-        let all = (try? context.fetch(descriptor)) ?? []
-        let active = all
-            .filter { $0.status == .active }
-            .sorted { $0.effectiveRenewalDate() < $1.effectiveRenewalDate() }
-
-        let currencyCode = currentCurrencyCode()
-        if active.isEmpty {
-            return SubGuardEntry(
-                date: Date(),
-                monthlyTotalFormatted: CurrencyConverter.format(0, currencyCode: currencyCode),
-                yearlyTotalFormatted: CurrencyConverter.format(0, currencyCode: currencyCode),
-                activeCount: 0,
-                upcomingItems: [],
-                averageCycleProgress: 0.0
-            )
-        }
-
-        let monthly = active.reduce(0.0) { $0 + $1.monthlyEquivalent(in: currencyCode) }
-        let yearly = active.reduce(0.0) { $0 + $1.yearlyEquivalent(in: currencyCode) }
-        let avgProgress = active.reduce(0.0) { $0 + $1.cycleProgress() } / Double(active.count)
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "es_ES")
-        dateFormatter.dateFormat = "d MMM"
-
-        let items = active.prefix(5).map { sub in
-            let days = sub.daysUntilRenewal()
-            let label: String
-            if days <= 0 {
-                label = "HOY"
-            } else if days == 1 {
-                label = "Vence mañana"
-            } else {
-                label = sub.countdownLabel()
-            }
-
-            return SubGuardWidgetItem(
-                id: sub.id,
-                name: sub.name,
-                formattedPrice: sub.formattedPrice,
-                countdown: label,
-                renewalDateShort: dateFormatter.string(from: sub.effectiveRenewalDate()),
-                colorHex: sub.colorHex,
-                iconName: sub.iconName,
-                isFreeTrial: sub.isFreeTrial,
-                daysRemaining: days,
-                cycleProgress: sub.cycleProgress()
-            )
-        }
-
-        return SubGuardEntry(
-            date: Date(),
-            monthlyTotalFormatted: CurrencyConverter.format(monthly, currencyCode: currencyCode),
-            yearlyTotalFormatted: CurrencyConverter.format(yearly, currencyCode: currencyCode),
-            activeCount: active.count,
-            upcomingItems: items,
-            averageCycleProgress: avgProgress
-        )
-    }
-
-    private func currentCurrencyCode() -> String {
-        SharedModelContainer.sharedDefaults()
-            .string(forKey: AppGroupConstants.primaryCurrencyKey) ?? CurrencyCode.usd.rawValue
     }
 
     private func sampleEntry() -> SubGuardEntry {

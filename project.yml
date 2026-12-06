@@ -46,6 +46,22 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: "YES"
 
+  SubGuardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: SubGuard
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.subguard.app.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SubGuard.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SubGuard"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+
   SubGuardUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -67,12 +83,14 @@ schemes:
       targets:
         SubGuard: all
         SubGuardWidget: all
+        SubGuardTests: [test]
         SubGuardUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
+        - name: SubGuardTests
         - name: SubGuardUITests
     archive:
       config: Release

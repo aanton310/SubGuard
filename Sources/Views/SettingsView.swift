@@ -3,6 +3,12 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    private enum TestNotificationPhase: Equatable {
+        case idle
+        case countingDown(secondsRemaining: Int, progress: Double)
+        case sent
+    }
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @Query private var subscriptions: [Subscription]
@@ -15,8 +21,11 @@ struct SettingsView: View {
     @ObservedObject var lockManager: BiometricAuthManager
     @ObservedObject private var notificationManager = NotificationManager.shared
 
+    @FocusState private var isTestMessageFocused: Bool
     @State private var feedbackMessage: String?
-    @State private var testNotificationConfirmation: String?
+    @State private var customTestMessage: String = ""
+    @State private var testPhase: TestNotificationPhase = .idle
+    @State private var testCountdownTask: Task<Void, Never>?
     @State private var showNotificationDeniedAlert = false
     @State private var showSupportSheet = false
 
@@ -71,41 +80,89 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settingsOpenIOSNotificationSettingsButton")
                     }
 
-                    Button {
-                        Task {
-                            let outcome = await notificationManager.scheduleTestNotification()
-                            switch outcome {
-                            case .scheduled:
-                                HapticManager.notify(.success)
-                                withAnimation(.snappy) {
-                                    testNotificationConfirmation = "Te llegará un aviso en 3 segundos..."
-                                    feedbackMessage = nil
-                                }
-                            case .permissionDenied:
-                                HapticManager.notify(.warning)
-                                testNotificationConfirmation = nil
-                                showNotificationDeniedAlert = true
-                            case .failed(let message):
-                                HapticManager.notify(.error)
-                                testNotificationConfirmation = nil
-                                feedbackMessage = "Error al programar la prueba: \(message)"
-                            }
-                        }
-                    } label: {
-                        Label("Probar Notificación", systemImage: "bell.badge.fill")
-                    }
-                    .accessibilityIdentifier("settingsTestNotificationButton")
+                    TextField("Mensaje personalizado de prueba (opcional)", text: $customTestMessage)
+                        .focused($isTestMessageFocused)
+                        .submitLabel(.done)
+                        .accessibilityIdentifier("settingsTestMessageField")
 
-                    if let testNotificationConfirmation {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Text(testNotificationConfirmation)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
+                    switch testPhase {
+                    case .idle:
+                        Button {
+                            triggerTestNotification()
+                        } label: {
+                            Label("Probar Notificación", systemImage: "bell.badge.fill")
+                                .fontWeight(.semibold)
+                        }
+                        .accessibilityIdentifier("settingsTestNotificationButton")
+
+                    case .countingDown(let remaining, let progress):
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .stroke(SubGuardTheme.accent.opacity(0.2), lineWidth: 5)
+                                Circle()
+                                    .trim(from: 0, to: progress)
+                                    .stroke(
+                                        SubGuardTheme.accent,
+                                        style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                                    )
+                                    .rotationEffect(.degrees(-90))
+                                    .animation(.linear(duration: 0.12), value: progress)
+                                Text("\(remaining)")
+                                    .font(.system(.headline, design: .rounded).weight(.bold))
+                                    .monospacedDigit()
+                            }
+                            .frame(width: 46, height: 46)
+                            .accessibilityIdentifier("settingsTestCountdownRing")
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Bloquea tu iPhone o quédate aquí para ver la alerta en \(remaining) s")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("settingsTestCountdownText")
+                                Text("Sonido y banner nativo programados a 5 s")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Button("Cancelar", role: .cancel) {
+                                cancelTestCountdown()
+                            }
+                            .font(.caption.weight(.bold))
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                            .accessibilityIdentifier("settingsCancelTestButton")
+                        }
+                        .padding(.vertical, 6)
+
+                    case .sent:
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.green)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("¡Enviada!")
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(.green)
+                                        .accessibilityIdentifier("settingsTestCountdownDone")
+                                    Text("Alerta entregada al sistema de notificaciones de iOS.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Button {
+                                triggerTestNotification()
+                            } label: {
+                                Label("Probar Notificación de nuevo", systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .accessibilityIdentifier("settingsTestNotificationButton")
                         }
                         .padding(.vertical, 4)
-                        .accessibilityIdentifier("settingsTestNotificationBanner")
                     }
 
                     Button {
@@ -193,9 +250,28 @@ struct SettingsView: View {
                     }
                 }
             }
+            .dismissKeyboardOnTapOutside {
+                isTestMessageFocused = false
+            }
             .navigationTitle("Ajustes")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Listo") {
+                        isTestMessageFocused = false
+                        UIApplication.dismissKeyboard()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(SubGuardTheme.accent)
+                    .accessibilityIdentifier("keyboardDoneButton")
+                }
+            }
             .task {
                 await notificationManager.refreshAuthorizationStatus()
+            }
+            .onDisappear {
+                testCountdownTask?.cancel()
+                testCountdownTask = nil
             }
             .sheet(isPresented: $showSupportSheet) {
                 SupportSheetView()
@@ -208,8 +284,82 @@ struct SettingsView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("SubGuard necesita permiso de notificaciones para avisarte 3 segundos después y antes de cada renovación.")
+                Text("SubGuard necesita permiso de notificaciones para avisarte en 5 segundos y antes de cada renovación.")
             }
+        }
+    }
+
+    private func triggerTestNotification() {
+        isTestMessageFocused = false
+        UIApplication.dismissKeyboard()
+
+        let resolvedMessage: String? = {
+            let manual = customTestMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !manual.isEmpty { return manual }
+            return subscriptions
+                .first(where: { $0.status == .active && !$0.customReminderMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?
+                .customReminderMessage
+        }()
+
+        Task {
+            let outcome = await notificationManager.scheduleTestNotification(customMessage: resolvedMessage)
+            switch outcome {
+            case .scheduled:
+                feedbackMessage = nil
+                startVisualCountdown()
+            case .permissionDenied:
+                HapticManager.notify(.warning)
+                testPhase = .idle
+                showNotificationDeniedAlert = true
+            case .failed(let message):
+                HapticManager.notify(.error)
+                testPhase = .idle
+                feedbackMessage = "Error al programar la prueba: \(message)"
+            }
+        }
+    }
+
+    private func startVisualCountdown() {
+        testCountdownTask?.cancel()
+        withAnimation(.snappy) {
+            testPhase = .countingDown(secondsRemaining: 5, progress: 1.0)
+        }
+        HapticManager.impact(.soft)
+
+        testCountdownTask = Task { @MainActor in
+            let totalSteps = 50
+            var lastSecond = 5
+            for step in 1...totalSteps {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if Task.isCancelled { return }
+
+                let remainingFraction = max(0.0, Double(totalSteps - step) / Double(totalSteps))
+                let secondsRemaining = max(1, Int(ceil(remainingFraction * 5.0)))
+                if secondsRemaining != lastSecond && step < totalSteps {
+                    lastSecond = secondsRemaining
+                    HapticManager.impact(.soft)
+                }
+                if step < totalSteps {
+                    testPhase = .countingDown(secondsRemaining: secondsRemaining, progress: remainingFraction)
+                }
+            }
+
+            if !Task.isCancelled {
+                HapticManager.notify(.success)
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    testPhase = .sent
+                }
+            }
+        }
+    }
+
+    private func cancelTestCountdown() {
+        testCountdownTask?.cancel()
+        testCountdownTask = nil
+        notificationManager.cancelTestNotifications()
+        HapticManager.selection()
+        withAnimation(.snappy) {
+            testPhase = .idle
         }
     }
 

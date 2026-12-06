@@ -184,7 +184,7 @@ final class SubGuardUITests: XCTestCase {
         )
         captureScreenshot(app: app, name: "Light_08_Analytics")
 
-        // 9. Settings Tab: Trigger "Probar Notificación" & Verify Visual Confirmation
+        // 9. Settings Tab: Trigger "Probar Notificación" & Verify Live 5s Countdown -> "¡Enviada!"
         let settingsTab = app.tabBars.buttons["Ajustes"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 5) && settingsTab.isHittable)
         settingsTab.tap()
@@ -195,9 +195,13 @@ final class SubGuardUITests: XCTestCase {
         XCTAssertTrue(testNotificationBtn.waitForExistence(timeout: 5) && testNotificationBtn.isHittable)
         testNotificationBtn.tap()
 
-        let testBanner = app.descendants(matching: .any)["settingsTestNotificationBanner"]
-        XCTAssertTrue(testBanner.waitForExistence(timeout: 5), "Test notification must confirm 3-second delivery banner")
-        captureScreenshot(app: app, name: "Light_09_Settings_TestNotification")
+        let countdownText = app.descendants(matching: .any)["settingsTestCountdownText"]
+        XCTAssertTrue(countdownText.waitForExistence(timeout: 4), "Live 5-second countdown text must appear when tapping Probar Notificación")
+        captureScreenshot(app: app, name: "Light_09_Settings_CountdownLive")
+
+        let countdownDone = app.descendants(matching: .any)["settingsTestCountdownDone"]
+        XCTAssertTrue(countdownDone.waitForExistence(timeout: 8), "Live countdown must reach '¡Enviada!' after 5 seconds")
+        captureScreenshot(app: app, name: "Light_10_Settings_NotificationSent")
     }
 
     func testExploreSampleAndEmptyStateDarkMode() throws {

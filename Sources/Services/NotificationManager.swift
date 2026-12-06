@@ -147,11 +147,28 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         }
     }
 
+    func cancelTestNotifications() {
+        Task { @MainActor in
+            let prefix = "subguard.test."
+            let requests = await center.pendingNotificationRequests()
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            if !ids.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+            }
+            let delivered = await center.deliveredNotifications()
+            let deliveredIDs = delivered.map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+            if !deliveredIDs.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: deliveredIDs)
+            }
+        }
+    }
+
     func scheduleTestNotification(customMessage: String? = nil) async -> TestNotificationOutcome {
         configureDelegate()
 
+        let delaySeconds: TimeInterval = 5
         if isUITesting {
-            return .scheduled(fireDate: Date().addingTimeInterval(3))
+            return .scheduled(fireDate: Date().addingTimeInterval(delaySeconds))
         }
 
         let initialSettings = await center.notificationSettings()
@@ -181,8 +198,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             : trimmed
         content.sound = .default
 
-        let fireDate = Date().addingTimeInterval(3)
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)
+        let fireDate = Date().addingTimeInterval(delaySeconds)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delaySeconds, repeats: false)
         let request = UNNotificationRequest(
             identifier: "subguard.test.\(UUID().uuidString)",
             content: content,
