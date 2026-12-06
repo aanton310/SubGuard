@@ -383,6 +383,8 @@ struct SubGuardWidgetEntryView: View {
             Text(item.formattedPrice)
                 .font(.caption.weight(.bold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .layoutPriority(1)
                 .foregroundStyle(.primary)
         }
     }
@@ -411,6 +413,8 @@ struct SubGuardWidgetEntryView: View {
                         Image(systemName: "bell.badge.fill")
                         Text("SubGuard · \(entry.monthlyTotalFormatted)/m")
                             .font(.caption2.weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     Text("\(next.name) · \(next.formattedPrice)")
                         .font(.caption.weight(.semibold))

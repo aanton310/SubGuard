@@ -221,9 +221,12 @@ struct SubscriptionDetailView: View {
                     let result = await CalendarManager.shared.addRenewalEvent(for: subscription)
                     isExportingCalendar = false
                     switch result {
-                    case .success:
+                    case .success(let eventDate):
                         HapticManager.notify(.success)
-                        calendarStatusMessage = "Evento agregado al Calendario de Apple."
+                        let formatter = DateFormatter()
+                        formatter.locale = Locale(identifier: "es_ES")
+                        formatter.dateFormat = "d MMM, HH:mm"
+                        calendarStatusMessage = "Evento guardado para el \(formatter.string(from: eventDate)) con alarma 1h antes."
                     case .failure(let error):
                         HapticManager.notify(.error)
                         calendarStatusMessage = error.localizedDescription
@@ -246,9 +249,14 @@ struct SubscriptionDetailView: View {
             .accessibilityIdentifier("detailAddToCalendarButton")
 
             if let calendarStatusMessage {
-                Text(calendarStatusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: calendarStatusMessage.contains("guardado") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(calendarStatusMessage.contains("guardado") ? .green : .orange)
+                    Text(calendarStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("detailCalendarStatusMessage")
             }
         }
         .padding(16)

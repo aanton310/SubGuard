@@ -2,6 +2,13 @@ import SwiftData
 import SwiftUI
 
 struct OnboardingFlowView: View {
+    private enum Field: Hashable {
+        case search
+        case name
+        case price
+        case customMessage
+    }
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
 
@@ -9,6 +16,7 @@ struct OnboardingFlowView: View {
     let onExploreWithSamples: () -> Void
     let onCompleted: (Subscription?, NotificationScheduleOutcome?) -> Void
 
+    @FocusState private var focusedField: Field?
     @State private var step = 1
     @State private var searchText = ""
     @StateObject private var formVM: SubscriptionFormViewModel
@@ -48,28 +56,46 @@ struct OnboardingFlowView: View {
     }
 
     var body: some View {
-        ZStack {
-            SubGuardTheme.pageBackground(for: colorScheme)
-                .ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                SubGuardTheme.pageBackground(for: colorScheme)
+                    .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                headerBar
-                progressIndicator
-                Divider().opacity(0.4)
+                VStack(spacing: 0) {
+                    headerBar
+                    progressIndicator
+                    Divider().opacity(0.4)
 
-                Group {
-                    switch step {
-                    case 1:
-                        step1WelcomeAndServicePicker
-                    case 2:
-                        step2PriceAndCycle
-                    case 3:
-                        step3ReminderSetup
-                    default:
-                        step4CelebrationAndWidgetTip
+                    Group {
+                        switch step {
+                        case 1:
+                            step1WelcomeAndServicePicker
+                        case 2:
+                            step2PriceAndCycle
+                        case 3:
+                            step3ReminderSetup
+                        default:
+                            step4CelebrationAndWidgetTip
+                        }
                     }
+                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
                 }
-                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+            }
+            .dismissKeyboardOnTapOutside {
+                focusedField = nil
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Listo") {
+                        focusedField = nil
+                        UIApplication.dismissKeyboard()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(SubGuardTheme.accent)
+                    .accessibilityIdentifier("keyboardDoneButton")
+                }
             }
         }
     }
@@ -149,6 +175,8 @@ struct OnboardingFlowView: View {
                         .foregroundStyle(.secondary)
                     TextField("Buscar entre \(ServiceCatalog.all.count)+ plataformas...", text: $searchText)
                         .autocorrectionDisabled()
+                        .focused($focusedField, equals: .search)
+                        .submitLabel(.search)
                         .accessibilityIdentifier("onboardingSearchField")
                 }
                 .padding(12)
@@ -231,6 +259,8 @@ struct OnboardingFlowView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         TextField("Nombre del servicio", text: $formVM.name)
                             .font(.system(.title3, design: .rounded).weight(.bold))
+                            .focused($focusedField, equals: .name)
+                            .submitLabel(.done)
                             .accessibilityIdentifier("onboardingNameField")
                         Text("Paso 2 · Precio y frecuencia")
                             .font(.caption)
@@ -258,6 +288,7 @@ struct OnboardingFlowView: View {
                             .keyboardType(.decimalPad)
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                             .monospacedDigit()
+                            .focused($focusedField, equals: .price)
                             .accessibilityIdentifier("onboardingPriceField")
 
                         Picker("Moneda", selection: $formVM.currencyCode) {
@@ -330,6 +361,8 @@ struct OnboardingFlowView: View {
                 }
 
                 Button {
+                    focusedField = nil
+                    UIApplication.dismissKeyboard()
                     HapticManager.impact(.light)
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
                         step = 3
@@ -418,6 +451,7 @@ struct OnboardingFlowView: View {
 
                     TextField("Ej. Cancelar antes de las 6 PM", text: $formVM.customReminderMessage, axis: .vertical)
                         .lineLimit(2...4)
+                        .focused($focusedField, equals: .customMessage)
                         .padding(12)
                         .background(SubGuardTheme.cardBackground(for: colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SubGuardTheme.cardBorder(for: colorScheme), lineWidth: 1))
@@ -425,6 +459,8 @@ struct OnboardingFlowView: View {
                 }
 
                 Button {
+                    focusedField = nil
+                    UIApplication.dismissKeyboard()
                     guard !isSaving else { return }
                     isSaving = true
                     Task {

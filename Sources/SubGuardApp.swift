@@ -1,8 +1,24 @@
 import SwiftData
 import SwiftUI
+import UIKit
+import UserNotifications
+
+final class SubGuardAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        Task { @MainActor in
+            NotificationManager.shared.configureDelegate()
+        }
+        return true
+    }
+}
 
 @main
 struct SubGuardApp: App {
+    @UIApplicationDelegateAdaptor(SubGuardAppDelegate.self) private var appDelegate
+
     private let container: ModelContainer
     private let isUITesting: Bool
     private let forcedColorScheme: ColorScheme?
@@ -137,6 +153,14 @@ struct RootContentView: View {
         .preferredColorScheme(forcedColorScheme)
         .onOpenURL { url in
             handleDeepLink(url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NotificationManager.didTapNotificationSubscriptionNotification)) { note in
+            if let idString = note.userInfo?["subscriptionID"] as? String,
+               let uuid = UUID(uuidString: idString) {
+                hasCompletedOnboarding = true
+                selectedTab = 0
+                deepLinkedSubscriptionID = uuid
+            }
         }
         .onAppear {
             if faceIDLockEnabled && !lockManager.isUnlocked && !isUITesting {

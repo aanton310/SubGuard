@@ -27,12 +27,12 @@ jobs:
             HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           fi
 
-      - name: Verify AppIcon (1024x1024 No Alpha) & ServiceCatalog Count
+      - name: Verify AppIcon (1024x1024 No Alpha), Info.plist Keys, Entitlements & Catalog
         run: |
           ICON_PATH="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
           sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON_PATH"
           python3 -c '
-          import subprocess, re
+          import plistlib, subprocess, re
           out = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"]).decode()
           assert "pixelWidth: 1024" in out and "pixelHeight: 1024" in out, out
           assert "hasAlpha: no" in out, out
@@ -40,36 +40,59 @@ jobs:
           count = len(re.findall(r"CatalogService\(", text))
           print(f"ServiceCatalog entries: {count}")
           assert count >= 80, f"Expected >= 80 services, got {count}"
+          with open("Resources/SubGuard-Info.plist", "rb") as f:
+              info = plistlib.load(f)
+          for k in ["NSCalendarsUsageDescription", "NSCalendarsWriteOnlyAccessUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSFaceIDUsageDescription"]:
+              assert k in info and info[k], f"Missing {k} in Info.plist"
+          for ent in ["Resources/SubGuard.entitlements", "Resources/SubGuardWidget.entitlements"]:
+              with open(ent, "rb") as f:
+                  ed = plistlib.load(f)
+              assert "group.com.subguard.app" in ed.get("com.apple.security.application-groups", []), f"Missing App Group in {ent}"
+          print("All metadata, entitlements & icon checks passed.")
           '
 
       - name: Generate Xcode Project
         run: xcodegen generate
 
-      - name: Select and Boot iPhone Simulator
+      - name: Select and Boot Latest Pro Max iPhone Simulator
         id: sim
         run: |
           SIM_UDID=$(python3 -c '
-          import json, subprocess
+          import json, subprocess, sys
           raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]).decode()
           data = json.loads(raw)["devices"]
+          preference_order = [
+              "iPhone 18 Pro Max", "iPhone 18 Pro", "iPhone 18",
+              "iPhone 17 Pro Max", "iPhone 17 Pro", "iPhone 17",
+              "iPhone 16 Pro Max", "iPhone 16 Pro", "iPhone 16",
+              "iPhone 15 Pro Max", "iPhone 15 Pro", "iPhone 15"
+          ]
           candidates = []
           for runtime, devs in data.items():
               if "iOS" not in runtime:
                   continue
               for d in devs:
                   if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      candidates.append((runtime, d["name"], d["udid"]))
-          preferred = [
-              c for c in candidates
-              if any(p in c[1] for p in ["iPhone 16 Pro", "iPhone 17 Pro", "iPhone 16", "iPhone 15 Pro"])
-          ]
-          chosen = sorted(preferred or candidates)[-1]
-          print(chosen[2])
+                      name = d["name"]
+                      rank = preference_order.index(name) if name in preference_order else 999
+                      candidates.append((runtime, -rank, name, d["udid"]))
+          chosen = sorted(candidates)[-1]
+          print(f"Selected: {chosen[2]} ({chosen[0]})", file=sys.stderr, flush=True)
+          print(chosen[3])
           ')
           echo "Selected Simulator UDID: $SIM_UDID"
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$SIM_UDID" || true
           xcrun simctl bootstatus "$SIM_UDID" -b
+
+      - name: Build SubGuard & Widget Extension for Simulator
+        run: |
+          xcodebuild build \
+            -project SubGuard.xcodeproj \
+            -scheme SubGuard \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO
 
       - name: Run SubGuardUITests on iPhone Simulator
         run: |

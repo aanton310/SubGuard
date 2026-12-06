@@ -8,9 +8,16 @@ enum NotificationScheduleOutcome: Equatable {
     case inactive
 }
 
+enum TestNotificationOutcome: Equatable {
+    case scheduled(fireDate: Date)
+    case permissionDenied
+    case failed(String)
+}
+
 @MainActor
-final class NotificationManager: ObservableObject {
+final class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationManager()
+    static let didTapNotificationSubscriptionNotification = Notification.Name("SubGuardDidTapSubscriptionNotification")
 
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
@@ -23,7 +30,14 @@ final class NotificationManager: ObservableObject {
             || args.contains("--uitesting-clean")
     }
 
-    private init() {}
+    private override init() {
+        super.init()
+        center.delegate = self
+    }
+
+    func configureDelegate() {
+        center.delegate = self
+    }
 
     func refreshAuthorizationStatus() async {
         let settings = await center.notificationSettings()
@@ -45,20 +59,28 @@ final class NotificationManager: ObservableObject {
     }
 
     func cancelNotifications(for subscriptionID: UUID) {
+        Task { @MainActor in
+            await cancelNotificationsAsync(for: subscriptionID)
+        }
+    }
+
+    func cancelNotificationsAsync(for subscriptionID: UUID) async {
         let prefix = "subguard.\(subscriptionID.uuidString)."
-        center.getPendingNotificationRequests { [center] requests in
-            let ids = requests
-                .map(\.identifier)
-                .filter { $0.hasPrefix(prefix) }
-            if !ids.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: ids)
-            }
+        let requests = await center.pendingNotificationRequests()
+        let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+        if !ids.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+        }
+        let delivered = await center.deliveredNotifications()
+        let deliveredIDs = delivered.map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+        if !deliveredIDs.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: deliveredIDs)
         }
     }
 
     @discardableResult
     func scheduleNotifications(for subscription: Subscription) async -> NotificationScheduleOutcome {
-        cancelNotifications(for: subscription.id)
+        await cancelNotificationsAsync(for: subscription.id)
         guard subscription.status == .active else { return .inactive }
 
         if isUITesting {
@@ -88,6 +110,7 @@ final class NotificationManager: ObservableObject {
             components.hour = subscription.reminderHour
             components.minute = subscription.reminderMinute
             components.second = 0
+            components.timeZone = cal.timeZone
 
             guard let fireDate = cal.date(from: components), fireDate > now else {
                 continue
@@ -124,30 +147,80 @@ final class NotificationManager: ObservableObject {
         }
     }
 
-    func scheduleTestNotification() async -> Bool {
-        if isUITesting { return true }
-        let settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
+    func scheduleTestNotification(customMessage: String? = nil) async -> TestNotificationOutcome {
+        configureDelegate()
+
+        if isUITesting {
+            return .scheduled(fireDate: Date().addingTimeInterval(3))
+        }
+
+        let initialSettings = await center.notificationSettings()
+        authorizationStatus = initialSettings.authorizationStatus
+
+        if initialSettings.authorizationStatus == .notDetermined {
             _ = await requestAuthorization()
         }
-        let updated = await center.notificationSettings()
-        authorizationStatus = updated.authorizationStatus
-        guard updated.authorizationStatus == .authorized || updated.authorizationStatus == .provisional else {
-            return false
+
+        let updatedSettings = await center.notificationSettings()
+        authorizationStatus = updatedSettings.authorizationStatus
+
+        switch updatedSettings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            break
+        case .denied, .notDetermined:
+            return .permissionDenied
+        @unknown default:
+            return .permissionDenied
         }
 
+        let trimmed = customMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let content = UNMutableNotificationContent()
-        content.title = "SubGuard · Alerta de prueba"
-        content.body = "Tus recordatorios locales de renovación están activos y funcionando."
+        content.title = "SubGuard — Prueba de Alerta"
+        content.body = trimmed.isEmpty
+            ? "Tus recordatorios de renovación funcionan correctamente, incluso con la app abierta."
+            : trimmed
         content.sound = .default
 
+        let fireDate = Date().addingTimeInterval(3)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)
-        let request = UNNotificationRequest(identifier: "subguard.test.\(UUID().uuidString)", content: content, trigger: trigger)
+        let request = UNNotificationRequest(
+            identifier: "subguard.test.\(UUID().uuidString)",
+            content: content,
+            trigger: trigger
+        )
         do {
             try await center.add(request)
-            return true
+            return .scheduled(fireDate: fireDate)
         } catch {
-            return false
+            return .failed(error.localizedDescription)
         }
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound, .badge])
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let userInfo = response.notification.request.content.userInfo
+        if let idString = userInfo["subscriptionID"] as? String {
+            Task { @MainActor in
+                NotificationCenter.default.post(
+                    name: NotificationManager.didTapNotificationSubscriptionNotification,
+                    object: nil,
+                    userInfo: ["subscriptionID": idString]
+                )
+            }
+        }
+        completionHandler()
     }
 }

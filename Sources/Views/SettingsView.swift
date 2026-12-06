@@ -16,6 +16,8 @@ struct SettingsView: View {
     @ObservedObject private var notificationManager = NotificationManager.shared
 
     @State private var feedbackMessage: String?
+    @State private var testNotificationConfirmation: String?
+    @State private var showNotificationDeniedAlert = false
     @State private var showSupportSheet = false
 
     private var hasSampleItems: Bool {
@@ -71,16 +73,40 @@ struct SettingsView: View {
 
                     Button {
                         Task {
-                            let ok = await notificationManager.scheduleTestNotification()
-                            HapticManager.notify(ok ? .success : .warning)
-                            feedbackMessage = ok
-                                ? "Alerta de prueba programada (llegará en 3 segundos)."
-                                : "Activa los permisos de notificaciones en Ajustes del iPhone."
+                            let outcome = await notificationManager.scheduleTestNotification()
+                            switch outcome {
+                            case .scheduled:
+                                HapticManager.notify(.success)
+                                withAnimation(.snappy) {
+                                    testNotificationConfirmation = "Te llegará un aviso en 3 segundos..."
+                                    feedbackMessage = nil
+                                }
+                            case .permissionDenied:
+                                HapticManager.notify(.warning)
+                                testNotificationConfirmation = nil
+                                showNotificationDeniedAlert = true
+                            case .failed(let message):
+                                HapticManager.notify(.error)
+                                testNotificationConfirmation = nil
+                                feedbackMessage = "Error al programar la prueba: \(message)"
+                            }
                         }
                     } label: {
-                        Label("Enviar alerta de prueba", systemImage: "bell.badge.fill")
+                        Label("Probar Notificación", systemImage: "bell.badge.fill")
                     }
                     .accessibilityIdentifier("settingsTestNotificationButton")
+
+                    if let testNotificationConfirmation {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text(testNotificationConfirmation)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityIdentifier("settingsTestNotificationBanner")
+                    }
 
                     Button {
                         Task {
@@ -173,6 +199,16 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showSupportSheet) {
                 SupportSheetView()
+            }
+            .alert("Notificaciones desactivadas", isPresented: $showNotificationDeniedAlert) {
+                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Abrir Ajustes del iPhone") {
+                        openURL(settingsURL)
+                    }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("SubGuard necesita permiso de notificaciones para avisarte 3 segundos después y antes de cada renovación.")
             }
         }
     }

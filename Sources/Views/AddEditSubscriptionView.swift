@@ -1,11 +1,20 @@
 import SwiftUI
 
 struct AddEditSubscriptionView: View {
+    private enum Field: Hashable {
+        case name
+        case iconSearch
+        case price
+        case reminderMessage
+        case notes
+    }
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @StateObject private var viewModel: SubscriptionFormViewModel
+    @FocusState private var focusedField: Field?
     @State private var iconSearchText = ""
     @State private var isSaving = false
     let onSaved: (Subscription, NotificationScheduleOutcome) -> Void
@@ -40,6 +49,8 @@ struct AddEditSubscriptionView: View {
                     BrandBadge(iconName: viewModel.iconName, color: viewModel.brandColor, size: 50)
                     TextField("Nombre (ej. Netflix, Gimnasio...)", text: $viewModel.name)
                         .font(.headline)
+                        .focused($focusedField, equals: .name)
+                        .submitLabel(.done)
                         .accessibilityIdentifier("subscriptionNameField")
                 }
 
@@ -56,6 +67,8 @@ struct AddEditSubscriptionView: View {
                     TextField("Filtrar iconos (ej. film, heart, cloud...)", text: $iconSearchText)
                         .font(.caption)
                         .textFieldStyle(.roundedBorder)
+                        .focused($focusedField, equals: .iconSearch)
+                        .submitLabel(.done)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -89,6 +102,7 @@ struct AddEditSubscriptionView: View {
                         .keyboardType(.decimalPad)
                         .font(.title3.weight(.bold))
                         .monospacedDigit()
+                        .focused($focusedField, equals: .price)
                         .accessibilityIdentifier("subscriptionPriceField")
 
                     Picker("Moneda", selection: $viewModel.currencyCode) {
@@ -178,6 +192,7 @@ struct AddEditSubscriptionView: View {
                         axis: .vertical
                     )
                     .lineLimit(2...4)
+                    .focused($focusedField, equals: .reminderMessage)
                     .accessibilityIdentifier("customReminderMessageField")
 
                     Text("Vista previa: \(viewModel.smartPreviewMessage)")
@@ -190,13 +205,29 @@ struct AddEditSubscriptionView: View {
             Section("Notas") {
                 TextField("Tarjeta asociada, plan familiar, etc.", text: $viewModel.notes, axis: .vertical)
                     .lineLimit(2...4)
+                    .focused($focusedField, equals: .notes)
             }
+        }
+        .dismissKeyboardOnTapOutside {
+            focusedField = nil
         }
         .navigationTitle(viewModel.isEditing ? "Editar Suscripción" : "Nueva Suscripción")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Listo") {
+                    focusedField = nil
+                    UIApplication.dismissKeyboard()
+                }
+                .fontWeight(.bold)
+                .foregroundStyle(SubGuardTheme.accent)
+                .accessibilityIdentifier("keyboardDoneButton")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Guardar") {
+                    focusedField = nil
+                    UIApplication.dismissKeyboard()
                     guard !isSaving else { return }
                     isSaving = true
                     Task {

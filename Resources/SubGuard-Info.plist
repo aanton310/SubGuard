@@ -39,6 +39,8 @@
 	<string>Protege tus suscripciones y gastos mensuales con Face ID.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Exporta recordatorios de renovación a tu Calendario de Apple.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Añade tus recordatorios de renovación directamente a tu Calendario de Apple.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Exporta y organiza recordatorios de renovación en tu Calendario de Apple.</string>
 </dict>
