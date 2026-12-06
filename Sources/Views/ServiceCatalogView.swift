@@ -85,7 +85,7 @@ struct ServiceCatalogView: View {
         }
         .navigationTitle("Catálogo (\(ServiceCatalog.all.count)+)")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "Buscar plataforma...")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar plataforma...")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Cerrar") {

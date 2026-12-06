@@ -78,17 +78,15 @@ final class SubGuardUITests: XCTestCase {
         addButton.tap()
 
         XCTAssertTrue(app.buttons["customServiceButton"].waitForExistence(timeout: 5))
-        let catalogSearch = app.searchFields.firstMatch
-        if !catalogSearch.waitForExistence(timeout: 2) {
-            app.swipeDown()
-        }
-        if catalogSearch.waitForExistence(timeout: 3) {
+        let catalogSearch = app.searchFields["Buscar plataforma..."]
+        if catalogSearch.waitForExistence(timeout: 4) && catalogSearch.isHittable {
             catalogSearch.tap()
+            usleep(400_000)
             catalogSearch.typeText("Cursor")
         }
 
         let cursorRow = app.buttons["catalogService_cursor_pro"]
-        scrollToElement(cursorRow, in: app, maxSwipes: 8)
+        scrollToElement(cursorRow, in: app, maxSwipes: 10)
         XCTAssertTrue(cursorRow.waitForExistence(timeout: 5) && cursorRow.isHittable, "Cursor Pro must exist in expanded catalog")
         captureScreenshot(app: app, name: "Light_06_ExpandedCatalog")
         cursorRow.tap()
@@ -163,6 +161,7 @@ final class SubGuardUITests: XCTestCase {
         homeTab.tap()
 
         let clearSamplesButton = app.buttons["clearSamplesButton"]
+        scrollToElement(clearSamplesButton, in: app, maxSwipes: 2)
         XCTAssertTrue(clearSamplesButton.waitForExistence(timeout: 5) && clearSamplesButton.isHittable)
         clearSamplesButton.tap()
 
@@ -172,6 +171,8 @@ final class SubGuardUITests: XCTestCase {
             emptyState.waitForExistence(timeout: 6) || quickSpotify.waitForExistence(timeout: 6),
             "Purposeful Empty State with quick-add shortcuts must appear after clearing samples"
         )
+        scrollToElement(quickSpotify, in: app, maxSwipes: 2)
+        XCTAssertTrue(quickSpotify.exists, "Quick-add shortcut must be visible in Empty State")
         captureScreenshot(app: app, name: "Dark_04_EmptyState")
     }
 

@@ -31,10 +31,6 @@ struct DashboardView: View {
             NavigationStack {
                 ScrollView {
                     VStack(spacing: 16) {
-                        if viewModel.hasSampleSubscriptions(in: subscriptions) {
-                            sampleModeBanner
-                        }
-
                         HeroSummaryCard(
                             monthlyTotal: viewModel.totalMonthlySpend(from: subscriptions, currencyCode: primaryCurrencyCode),
                             yearlyTotal: viewModel.totalYearlySpend(from: subscriptions, currencyCode: primaryCurrencyCode),
@@ -43,6 +39,10 @@ struct DashboardView: View {
                             freeTrialCount: viewModel.freeTrialCount(from: subscriptions),
                             primaryCurrencyCode: $primaryCurrencyCode
                         )
+
+                        if viewModel.hasSampleSubscriptions(in: subscriptions) {
+                            sampleModeBanner
+                        }
 
                         if !subscriptions.isEmpty {
                             scopeAndCategorySection
@@ -168,14 +168,14 @@ struct DashboardView: View {
 
             if let toast = viewModel.saveToast {
                 VStack {
+                    Spacer()
                     ToastBannerView(toast: toast) {
                         viewModel.dismissToast()
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    Spacer()
+                    .padding(.bottom, 76)
                 }
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(20)
             }
         }
@@ -210,11 +210,19 @@ struct DashboardView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
             Spacer()
-            Button("Borrar ejemplos") {
-                viewModel.clearSamples(from: subscriptions, context: modelContext)
+            Button {
+                withAnimation(.snappy) {
+                    viewModel.clearSamples(from: subscriptions, context: modelContext)
+                }
+            } label: {
+                Text("Borrar ejemplos")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.red.opacity(0.14), in: Capsule())
             }
-            .font(.caption.weight(.bold))
-            .foregroundStyle(.red)
+            .buttonStyle(.plain)
             .accessibilityIdentifier("clearSamplesButton")
         }
         .padding(.horizontal, 14)
@@ -366,6 +374,7 @@ struct DashboardView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(SubGuardTheme.cardBorder(for: colorScheme), lineWidth: 1)
         )
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dashboardEmptyState")
     }
 
