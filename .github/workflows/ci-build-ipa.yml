@@ -1,0 +1,140 @@
+name: SubGuard Virtual QA & Unsigned IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  virtual-qa-and-ui-test:
+    name: Virtual QA & XCUITest Audit
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Select and Boot iPhone Simulator
+        id: sim
+        run: |
+          SIM_UDID=$(python3 -c '
+          import json, subprocess
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]).decode()
+          data = json.loads(raw)["devices"]
+          candidates = []
+          for runtime, devs in data.items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((runtime, d["name"], d["udid"]))
+          preferred = [
+              c for c in candidates
+              if any(p in c[1] for p in ["iPhone 16 Pro", "iPhone 17 Pro", "iPhone 16", "iPhone 15 Pro"])
+          ]
+          chosen = sorted(preferred or candidates)[-1]
+          print(chosen[2])
+          ')
+          echo "Selected Simulator UDID: $SIM_UDID"
+          echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+
+      - name: Run SubGuardUITests on iPhone Simulator
+        run: |
+          rm -rf TestResults.xcresult
+          xcodebuild test \
+            -project SubGuard.xcodeproj \
+            -scheme SubGuard \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Extract Screenshots from XCResult
+        if: always()
+        run: |
+          mkdir -p Screenshots
+          if [ -d TestResults.xcresult ]; then
+            xcrun xcresulttool export attachments --path TestResults.xcresult --output-path Screenshots || true
+            ls -la Screenshots
+          fi
+
+      - name: Upload UI Screenshots & XCResult Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubGuard-UI-Screenshots-Report
+          path: |
+            TestResults.xcresult
+            Screenshots
+          if-no-files-found: warn
+
+  build-unsigned-ipa:
+    name: Build Unsigned IPA
+    needs: virtual-qa-and-ui-test
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned Release App
+        run: |
+          xcodebuild \
+            -project SubGuard.xcodeproj \
+            -scheme SubGuard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify App Bundle & Widget Extension
+        run: |
+          APP_DIR="build/Build/Products/Release-iphoneos/SubGuard.app"
+          ls -la "$APP_DIR"
+          ls -la "$APP_DIR/PlugIns"
+          plutil -p "$APP_DIR/Info.plist"
+
+      - name: Package Unsigned IPA
+        run: |
+          rm -rf Payload SubGuard-unsigned.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SubGuard.app Payload/
+          zip -r SubGuard-unsigned.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubGuard-unsigned-ipa
+          path: SubGuard-unsigned.ipa
+          if-no-files-found: error
