@@ -98,11 +98,11 @@ final class SubGuardUITests: XCTestCase {
         captureScreenshot(app: app, name: "\(prefix)_04_SubscriptionForm")
         saveButton.tap()
 
-        if testCreationFromCatalog {
-            XCTAssertTrue(app.buttons["subscriptionCard_Disney+"].waitForExistence(timeout: 6), "Newly added Disney+ card must appear")
-        } else {
-            XCTAssertTrue(app.buttons["subscriptionCard_Mi Gimnasio Pro"].waitForExistence(timeout: 6), "Newly added custom card must appear")
-        }
+        let expectedCardName = testCreationFromCatalog ? "subscriptionCard_Disney+" : "subscriptionCard_Mi Gimnasio Pro"
+        let newCard = app.buttons[expectedCardName]
+        XCTAssertTrue(app.staticTexts["heroMonthlyTotal"].waitForExistence(timeout: 6), "Should return to Dashboard after saving")
+        scrollToElement(newCard, in: app, maxSwipes: 6)
+        XCTAssertTrue(newCard.exists && newCard.isHittable, "Newly added card \(expectedCardName) must appear and be hittable")
 
         // 5. Analytics Tab
         let analyticsTab = app.tabBars.buttons["Analíticas"]
