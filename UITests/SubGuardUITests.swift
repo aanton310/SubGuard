@@ -5,118 +5,174 @@ final class SubGuardUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testFullUserJourneyLightMode() throws {
+    func testBuyerJourneyFromOnboardingLightMode() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting", "-lightMode"]
+        app.launchArguments = ["--uitesting-clean", "-lightMode"]
         app.launch()
 
-        try runAudit(in: app, prefix: "Light", testCreationFromCatalog: true)
-    }
+        // 0. Capture SpringBoard Home Screen showing installed SubGuard AppIcon
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if !springboard.icons["SubGuard"].waitForExistence(timeout: 2) {
+            springboard.swipeLeft()
+            sleep(1)
+        }
+        captureScreenshot(app: springboard, name: "Light_00_HomeScreen_AppIcon")
+        app.activate()
 
-    func testFullUserJourneyDarkMode() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--uitesting", "-darkMode"]
-        app.launch()
+        // 1. Onboarding Step 1: Welcome + Live Search + Select Netflix
+        let searchField = app.textFields["onboardingSearchField"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 8), "Onboarding search field should appear on clean launch")
+        searchField.tap()
+        searchField.typeText("Netflix")
 
-        try runAudit(in: app, prefix: "Dark", testCreationFromCatalog: false)
-    }
+        let netflixButton = app.buttons["onboardingService_netflix"]
+        XCTAssertTrue(netflixButton.waitForExistence(timeout: 5) && netflixButton.isHittable, "Netflix service card must be filtered and hittable")
+        captureScreenshot(app: app, name: "Light_01_Onboarding_Step1")
+        netflixButton.tap()
 
-    private func runAudit(in app: XCUIApplication, prefix: String, testCreationFromCatalog: Bool) throws {
-        // 1. Dashboard
-        let monthlyTotal = app.staticTexts["heroMonthlyTotal"]
-        XCTAssertTrue(monthlyTotal.waitForExistence(timeout: 8), "Hero monthly total should appear")
+        // 2. Onboarding Step 2: Price, Cycle & Live Yearly Calculation
+        let yearlyEstimate = app.staticTexts["onboardingLiveYearlyEstimate"]
+        XCTAssertTrue(yearlyEstimate.waitForExistence(timeout: 5), "Live yearly estimate must appear in Step 2")
+        captureScreenshot(app: app, name: "Light_02_Onboarding_Step2")
 
-        let addButton = app.buttons["addSubscriptionButton"]
-        XCTAssertTrue(addButton.waitForExistence(timeout: 5) && addButton.isHittable, "Add button must be hittable")
+        let nextStep2Button = app.buttons["onboardingNextStep2Button"]
+        scrollToElement(nextStep2Button, in: app)
+        XCTAssertTrue(nextStep2Button.waitForExistence(timeout: 5) && nextStep2Button.isHittable)
+        nextStep2Button.tap()
 
-        let trialCard = app.buttons["subscriptionCard_ChatGPT Plus"]
-        XCTAssertTrue(trialCard.waitForExistence(timeout: 5) && trialCard.isHittable, "ChatGPT Plus card must be hittable")
-
-        captureScreenshot(app: app, name: "\(prefix)_01_Dashboard")
-
-        // Filter check
-        let streamingChip = app.buttons["categoryChip_streaming"]
-        if streamingChip.waitForExistence(timeout: 3) && streamingChip.isHittable {
-            streamingChip.tap()
-            XCTAssertTrue(app.buttons["subscriptionCard_Netflix"].waitForExistence(timeout: 4))
-            app.buttons["categoryChip_all"].tap()
+        // 3. Onboarding Step 3: Exact Time, Lead Time & Tactile Quick Message Chips
+        let sameDayLeadChip = app.buttons["onboardingLeadTime_0"]
+        scrollToElement(sameDayLeadChip, in: app)
+        if sameDayLeadChip.waitForExistence(timeout: 4) && sameDayLeadChip.isHittable {
+            sameDayLeadChip.tap()
         }
 
-        // 2. Detail View
-        trialCard.tap()
-        let closeDetail = app.buttons["closeDetailButton"]
-        XCTAssertTrue(closeDetail.waitForExistence(timeout: 5) && closeDetail.isHittable, "Close detail button must be hittable")
-        XCTAssertTrue(app.buttons["detailEditButton"].isHittable, "Edit button must be hittable")
-        XCTAssertTrue(app.buttons["detailAddToCalendarButton"].exists, "Calendar button must exist")
-        captureScreenshot(app: app, name: "\(prefix)_02_SubscriptionDetail")
-        closeDetail.tap()
+        let quickChipCancel = app.buttons["quickMsgChip_cancel"]
+        scrollToElement(quickChipCancel, in: app)
+        XCTAssertTrue(quickChipCancel.waitForExistence(timeout: 4) && quickChipCancel.isHittable)
+        quickChipCancel.tap()
+        captureScreenshot(app: app, name: "Light_03_Onboarding_Step3")
 
-        // 3. Service Catalog
-        XCTAssertTrue(addButton.waitForExistence(timeout: 5))
+        let saveActivateButton = app.buttons["onboardingSaveActivateButton"]
+        scrollToElement(saveActivateButton, in: app)
+        XCTAssertTrue(saveActivateButton.waitForExistence(timeout: 5) && saveActivateButton.isHittable)
+        saveActivateButton.tap()
+
+        // 4. Onboarding Step 4: Celebration & 3-Step Widget Tip
+        let finishButton = app.buttons["onboardingFinishButton"]
+        XCTAssertTrue(finishButton.waitForExistence(timeout: 8), "Step 4 celebration screen must appear after saving")
+        captureScreenshot(app: app, name: "Light_04_Onboarding_Step4_WidgetTip")
+        finishButton.tap()
+
+        // 5. Dashboard Verification (Total + Confirmation Toast + Newly Created Card)
+        let monthlyTotal = app.staticTexts["heroMonthlyTotal"]
+        XCTAssertTrue(monthlyTotal.waitForExistence(timeout: 8), "Hero monthly total must appear on Dashboard")
+        XCTAssertTrue(app.buttons["subscriptionCard_Netflix"].waitForExistence(timeout: 5), "Created Netflix subscription card must appear")
+        captureScreenshot(app: app, name: "Light_05_Dashboard")
+
+        // 6. Expanded Catalog Search (e.g., Cursor Pro from AI & Dev category)
+        let addButton = app.buttons["addSubscriptionButton"]
+        XCTAssertTrue(addButton.waitForExistence(timeout: 5) && addButton.isHittable)
         addButton.tap()
 
-        let customServiceBtn = app.buttons["customServiceButton"]
-        XCTAssertTrue(customServiceBtn.waitForExistence(timeout: 5) && customServiceBtn.isHittable, "Custom service button must be hittable")
-        captureScreenshot(app: app, name: "\(prefix)_03_ServiceCatalog")
-
-        // 4. Create Subscription Form
-        if testCreationFromCatalog {
-            let disneyRow = app.buttons["catalogService_disney_plus"]
-            scrollToElement(disneyRow, in: app)
-            XCTAssertTrue(disneyRow.waitForExistence(timeout: 5) && disneyRow.isHittable)
-            disneyRow.tap()
-        } else {
-            customServiceBtn.tap()
-            let nameField = app.textFields["subscriptionNameField"]
-            XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-            nameField.tap()
-            nameField.typeText("Mi Gimnasio Pro")
-
-            let priceField = app.textFields["subscriptionPriceField"]
-            priceField.tap()
-            priceField.typeText("29.99")
+        XCTAssertTrue(app.buttons["customServiceButton"].waitForExistence(timeout: 5))
+        let catalogSearch = app.searchFields.firstMatch
+        if !catalogSearch.waitForExistence(timeout: 2) {
+            app.swipeDown()
         }
+        if catalogSearch.waitForExistence(timeout: 3) {
+            catalogSearch.tap()
+            catalogSearch.typeText("Cursor")
+        }
+
+        let cursorRow = app.buttons["catalogService_cursor_pro"]
+        scrollToElement(cursorRow, in: app, maxSwipes: 8)
+        XCTAssertTrue(cursorRow.waitForExistence(timeout: 5) && cursorRow.isHittable, "Cursor Pro must exist in expanded catalog")
+        captureScreenshot(app: app, name: "Light_06_ExpandedCatalog")
+        cursorRow.tap()
 
         let saveButton = app.buttons["saveSubscriptionButton"]
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 5) && saveButton.isHittable, "Save button must be hittable")
-
-        let leadTimeSameDay = app.buttons["leadTimeChip_0"]
-        scrollToElement(leadTimeSameDay, in: app)
-        if leadTimeSameDay.exists && leadTimeSameDay.isHittable {
-            leadTimeSameDay.tap()
-        }
-
-        let customMsgField = app.textViews["customReminderMessageField"].exists
-            ? app.textViews["customReminderMessageField"]
-            : app.textFields["customReminderMessageField"]
-        scrollToElement(customMsgField, in: app)
-        if customMsgField.exists && customMsgField.isHittable {
-            customMsgField.tap()
-            customMsgField.typeText("Revisar antes del cobro")
-        }
-
-        captureScreenshot(app: app, name: "\(prefix)_04_SubscriptionForm")
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5) && saveButton.isHittable)
         saveButton.tap()
 
-        let expectedCardName = testCreationFromCatalog ? "subscriptionCard_Disney+" : "subscriptionCard_Mi Gimnasio Pro"
-        let newCard = app.buttons[expectedCardName]
-        XCTAssertTrue(app.staticTexts["heroMonthlyTotal"].waitForExistence(timeout: 6), "Should return to Dashboard after saving")
-        scrollToElement(newCard, in: app, maxSwipes: 6)
-        XCTAssertTrue(newCard.exists && newCard.isHittable, "Newly added card \(expectedCardName) must appear and be hittable")
+        XCTAssertTrue(monthlyTotal.waitForExistence(timeout: 6), "Should return to Dashboard after saving second subscription")
 
-        // 5. Analytics Tab
+        // 7. Analytics Tab
         let analyticsTab = app.tabBars.buttons["Analíticas"]
         XCTAssertTrue(analyticsTab.waitForExistence(timeout: 5) && analyticsTab.isHittable)
         analyticsTab.tap()
-        XCTAssertTrue(app.otherElements["analyticsDonutChart"].waitForExistence(timeout: 6) || app.staticTexts["Gasto por Categoría"].waitForExistence(timeout: 6))
-        captureScreenshot(app: app, name: "\(prefix)_05_Analytics")
+        XCTAssertTrue(
+            app.otherElements["analyticsDonutChart"].waitForExistence(timeout: 6)
+            || app.staticTexts["Gasto por Categoría"].waitForExistence(timeout: 6)
+        )
+        captureScreenshot(app: app, name: "Light_07_Analytics")
 
-        // 6. Settings Tab
+        // 8. Settings Tab (Support + Replay Tutorial + Security)
         let settingsTab = app.tabBars.buttons["Ajustes"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 5) && settingsTab.isHittable)
         settingsTab.tap()
         XCTAssertTrue(app.switches["settingsFaceIDToggle"].waitForExistence(timeout: 5))
-        captureScreenshot(app: app, name: "\(prefix)_06_Settings")
+        let replayButton = app.buttons["settingsReplayOnboardingButton"]
+        scrollToElement(replayButton, in: app)
+        XCTAssertTrue(replayButton.exists, "Replay onboarding button must be present in Settings")
+        XCTAssertTrue(app.buttons["settingsSupportButton"].exists, "Support button must be present in Settings")
+        captureScreenshot(app: app, name: "Light_08_Settings")
+    }
+
+    func testExploreSampleAndEmptyStateDarkMode() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting-clean", "-darkMode"]
+        app.launch()
+
+        // 1. Explore with Samples from Onboarding
+        let exploreSampleButton = app.buttons["onboardingExploreSampleButton"]
+        XCTAssertTrue(exploreSampleButton.waitForExistence(timeout: 8), "Explore with samples button must appear")
+        exploreSampleButton.tap()
+
+        let monthlyTotal = app.staticTexts["heroMonthlyTotal"]
+        XCTAssertTrue(monthlyTotal.waitForExistence(timeout: 8), "Dashboard must load sample subscriptions")
+        let chatGPTCard = app.buttons["subscriptionCard_ChatGPT Plus"]
+        XCTAssertTrue(chatGPTCard.waitForExistence(timeout: 5) && chatGPTCard.isHittable)
+        captureScreenshot(app: app, name: "Dark_01_Dashboard_Samples")
+
+        // 2. Detail View (verify bottom actions aren't covered by TabBar)
+        chatGPTCard.tap()
+        let closeDetail = app.buttons["closeDetailButton"]
+        XCTAssertTrue(closeDetail.waitForExistence(timeout: 5) && closeDetail.isHittable)
+        let pauseButton = app.buttons["detailPauseButton"]
+        scrollToElement(pauseButton, in: app)
+        XCTAssertTrue(pauseButton.exists && pauseButton.isHittable, "Detail pause button must be hittable above TabBar")
+        captureScreenshot(app: app, name: "Dark_02_Detail")
+        closeDetail.tap()
+
+        // 3. Analytics Dark Mode
+        let analyticsTab = app.tabBars.buttons["Analíticas"]
+        XCTAssertTrue(analyticsTab.waitForExistence(timeout: 5) && analyticsTab.isHittable)
+        analyticsTab.tap()
+        XCTAssertTrue(
+            app.otherElements["analyticsDonutChart"].waitForExistence(timeout: 6)
+            || app.staticTexts["Gasto por Categoría"].waitForExistence(timeout: 6)
+        )
+        captureScreenshot(app: app, name: "Dark_03_Analytics")
+
+        // 4. Clear Samples -> Purposeful Empty State with Quick Add Shortcuts
+        let homeTab = app.tabBars.buttons["Inicio"]
+        XCTAssertTrue(homeTab.waitForExistence(timeout: 5) && homeTab.isHittable)
+        homeTab.tap()
+
+        let clearSamplesButton = app.buttons["clearSamplesButton"]
+        XCTAssertTrue(clearSamplesButton.waitForExistence(timeout: 5) && clearSamplesButton.isHittable)
+        clearSamplesButton.tap()
+
+        let emptyState = app.otherElements["dashboardEmptyState"]
+        let quickSpotify = app.buttons["quickAdd_spotify"]
+        XCTAssertTrue(
+            emptyState.waitForExistence(timeout: 6) || quickSpotify.waitForExistence(timeout: 6),
+            "Purposeful Empty State with quick-add shortcuts must appear after clearing samples"
+        )
+        captureScreenshot(app: app, name: "Dark_04_EmptyState")
     }
 
     private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 5) {

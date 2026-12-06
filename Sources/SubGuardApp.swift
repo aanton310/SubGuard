@@ -9,7 +9,8 @@ struct SubGuardApp: App {
 
     init() {
         let args = CommandLine.arguments
-        let uiTesting = args.contains("--uitesting") || args.contains("-uitesting")
+        let cleanTesting = args.contains("--uitesting-clean")
+        let uiTesting = cleanTesting || args.contains("--uitesting") || args.contains("-uitesting")
         self.isUITesting = uiTesting
 
         if args.contains("-darkMode") {
@@ -21,7 +22,11 @@ struct SubGuardApp: App {
         }
 
         let modelContainer = SharedModelContainer.makeContainer(isUITesting: uiTesting)
-        if uiTesting {
+        let defaults = SharedModelContainer.sharedDefaults()
+        if cleanTesting {
+            defaults.set(false, forKey: "hasCompletedOnboarding")
+        } else if uiTesting {
+            defaults.set(true, forKey: "hasCompletedOnboarding")
             PreviewData.seedIfEmpty(into: modelContainer.mainContext)
         }
         self.container = modelContainer
@@ -42,6 +47,12 @@ struct RootContentView: View {
     let isUITesting: Bool
     let forcedColorScheme: ColorScheme?
 
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+
+    @AppStorage("hasCompletedOnboarding", store: SharedModelContainer.sharedDefaults())
+    private var hasCompletedOnboarding = false
+
     @AppStorage(AppGroupConstants.primaryCurrencyKey, store: SharedModelContainer.sharedDefaults())
     private var primaryCurrencyCode = CurrencyCode.usd.rawValue
 
@@ -51,37 +62,66 @@ struct RootContentView: View {
     @AppStorage(AppGroupConstants.iCloudSyncKey, store: SharedModelContainer.sharedDefaults())
     private var iCloudSyncEnabled = false
 
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var lockManager = BiometricAuthManager()
     @State private var selectedTab = 0
+    @State private var deepLinkedSubscriptionID: UUID?
+    @State private var deepLinkOpenAdd = false
+    @State private var onboardingToastPayload: (Subscription, NotificationScheduleOutcome)?
 
     var body: some View {
         ZStack {
-            TabView(selection: $selectedTab) {
-                DashboardView(primaryCurrencyCode: $primaryCurrencyCode)
+            if !hasCompletedOnboarding {
+                OnboardingFlowView(
+                    defaultCurrencyCode: primaryCurrencyCode,
+                    onExploreWithSamples: {
+                        PreviewData.seedIfEmpty(into: modelContext)
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) {
+                            hasCompletedOnboarding = true
+                        }
+                    },
+                    onCompleted: { createdSub, outcome in
+                        if let createdSub, let outcome {
+                            onboardingToastPayload = (createdSub, outcome)
+                        }
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) {
+                            hasCompletedOnboarding = true
+                        }
+                    }
+                )
+                .transition(.opacity)
+            } else {
+                TabView(selection: $selectedTab) {
+                    DashboardView(
+                        primaryCurrencyCode: $primaryCurrencyCode,
+                        deepLinkedSubscriptionID: $deepLinkedSubscriptionID,
+                        deepLinkOpenAdd: $deepLinkOpenAdd,
+                        externalToastPayload: $onboardingToastPayload
+                    )
                     .tabItem {
                         Label("Inicio", systemImage: "creditcard.fill")
                     }
                     .tag(0)
 
-                AnalyticsView(primaryCurrencyCode: primaryCurrencyCode)
-                    .tabItem {
-                        Label("Analíticas", systemImage: "chart.pie.fill")
-                    }
-                    .tag(1)
+                    AnalyticsView(primaryCurrencyCode: primaryCurrencyCode)
+                        .tabItem {
+                            Label("Analíticas", systemImage: "chart.pie.fill")
+                        }
+                        .tag(1)
 
-                SettingsView(
-                    primaryCurrencyCode: $primaryCurrencyCode,
-                    faceIDLockEnabled: $faceIDLockEnabled,
-                    iCloudSyncEnabled: $iCloudSyncEnabled,
-                    lockManager: lockManager
-                )
-                .tabItem {
-                    Label("Ajustes", systemImage: "gearshape.fill")
+                    SettingsView(
+                        primaryCurrencyCode: $primaryCurrencyCode,
+                        faceIDLockEnabled: $faceIDLockEnabled,
+                        iCloudSyncEnabled: $iCloudSyncEnabled,
+                        hasCompletedOnboarding: $hasCompletedOnboarding,
+                        lockManager: lockManager
+                    )
+                    .tabItem {
+                        Label("Ajustes", systemImage: "gearshape.fill")
+                    }
+                    .tag(2)
                 }
-                .tag(2)
+                .tint(SubGuardTheme.accent)
             }
-            .tint(SubGuardTheme.accent)
 
             if faceIDLockEnabled && !lockManager.isUnlocked && !isUITesting {
                 BiometricLockView(
@@ -95,6 +135,9 @@ struct RootContentView: View {
             }
         }
         .preferredColorScheme(forcedColorScheme)
+        .onOpenURL { url in
+            handleDeepLink(url)
+        }
         .onAppear {
             if faceIDLockEnabled && !lockManager.isUnlocked && !isUITesting {
                 lockManager.authenticate()
@@ -106,6 +149,20 @@ struct RootContentView: View {
             } else if newPhase == .active && faceIDLockEnabled && !lockManager.isUnlocked && !isUITesting {
                 lockManager.authenticate()
             }
+        }
+    }
+
+    private func handleDeepLink(_ url: URL) {
+        guard url.scheme == "subguard" else { return }
+        hasCompletedOnboarding = true
+        selectedTab = 0
+
+        if url.host == "add" {
+            deepLinkOpenAdd = true
+        } else if url.host == "subscription",
+                  let idString = url.pathComponents.last,
+                  let uuid = UUID(uuidString: idString) {
+            deepLinkedSubscriptionID = uuid
         }
     }
 }

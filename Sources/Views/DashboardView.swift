@@ -7,9 +7,14 @@ struct DashboardView: View {
     @Query private var subscriptions: [Subscription]
 
     @Binding var primaryCurrencyCode: String
+    @Binding var deepLinkedSubscriptionID: UUID?
+    @Binding var deepLinkOpenAdd: Bool
+    @Binding var externalToastPayload: (Subscription, NotificationScheduleOutcome)?
+
     @StateObject private var viewModel = DashboardViewModel()
 
     @State private var showAddFlow = false
+    @State private var quickAddService: CatalogService?
     @State private var selectedSubscription: Subscription?
     @Namespace private var heroNamespace
 
@@ -25,7 +30,11 @@ struct DashboardView: View {
         ZStack {
             NavigationStack {
                 ScrollView {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 16) {
+                        if viewModel.hasSampleSubscriptions(in: subscriptions) {
+                            sampleModeBanner
+                        }
+
                         HeroSummaryCard(
                             monthlyTotal: viewModel.totalMonthlySpend(from: subscriptions, currencyCode: primaryCurrencyCode),
                             yearlyTotal: viewModel.totalYearlySpend(from: subscriptions, currencyCode: primaryCurrencyCode),
@@ -35,7 +44,9 @@ struct DashboardView: View {
                             primaryCurrencyCode: $primaryCurrencyCode
                         )
 
-                        scopeAndCategorySection
+                        if !subscriptions.isEmpty {
+                            scopeAndCategorySection
+                        }
 
                         if filtered.isEmpty {
                             emptyStateView
@@ -79,7 +90,7 @@ struct DashboardView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 32)
                 }
                 .background(SubGuardTheme.pageBackground(for: colorScheme))
                 .navigationTitle("SubGuard")
@@ -101,8 +112,28 @@ struct DashboardView: View {
                 }
                 .sheet(isPresented: $showAddFlow) {
                     NavigationStack {
-                        ServiceCatalogView(defaultCurrencyCode: primaryCurrencyCode) {
+                        ServiceCatalogView(defaultCurrencyCode: primaryCurrencyCode) { savedSub, outcome in
                             showAddFlow = false
+                            viewModel.showConfirmationToast(for: savedSub, outcome: outcome)
+                        }
+                    }
+                }
+                .sheet(item: $quickAddService) { service in
+                    NavigationStack {
+                        AddEditSubscriptionView(
+                            subscription: nil,
+                            initialCatalogService: service,
+                            defaultCurrencyCode: primaryCurrencyCode
+                        ) { savedSub, outcome in
+                            quickAddService = nil
+                            viewModel.showConfirmationToast(for: savedSub, outcome: outcome)
+                        }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Cerrar") {
+                                    quickAddService = nil
+                                }
+                            }
                         }
                     }
                 }
@@ -115,6 +146,9 @@ struct DashboardView: View {
                     namespace: heroNamespace,
                     onUpdateStatus: { status in
                         viewModel.updateStatus(detailSub, to: status, context: modelContext)
+                    },
+                    onEdited: { editedSub, outcome in
+                        viewModel.showConfirmationToast(for: editedSub, outcome: outcome)
                     },
                     onDelete: {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
@@ -131,7 +165,65 @@ struct DashboardView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(10)
             }
+
+            if let toast = viewModel.saveToast {
+                VStack {
+                    ToastBannerView(toast: toast) {
+                        viewModel.dismissToast()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(20)
+            }
         }
+        .onChange(of: deepLinkedSubscriptionID) { _, newID in
+            guard let newID else { return }
+            if let match = subscriptions.first(where: { $0.id == newID }) {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                    selectedSubscription = match
+                }
+            }
+            deepLinkedSubscriptionID = nil
+        }
+        .onChange(of: deepLinkOpenAdd) { _, shouldOpen in
+            if shouldOpen {
+                showAddFlow = true
+                deepLinkOpenAdd = false
+            }
+        }
+        .onAppear {
+            if let payload = externalToastPayload {
+                viewModel.showConfirmationToast(for: payload.0, outcome: payload.1)
+                externalToastPayload = nil
+            }
+        }
+    }
+
+    private var sampleModeBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(.orange)
+            Text("Explorando con datos de ejemplo")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+            Spacer()
+            Button("Borrar ejemplos") {
+                viewModel.clearSamples(from: subscriptions, context: modelContext)
+            }
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("clearSamplesButton")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private var scopeAndCategorySection: some View {
@@ -194,46 +286,87 @@ struct DashboardView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             Image(systemName: viewModel.scope == .active ? "shield.checkered" : "archivebox")
-                .font(.system(size: 42))
+                .font(.system(size: 40))
                 .foregroundStyle(SubGuardTheme.accent)
 
-            Text(viewModel.scope == .active ? "Sin suscripciones activas" : "Historial vacío")
-                .font(.headline.weight(.bold))
+            VStack(spacing: 4) {
+                Text(subscriptions.isEmpty ? "Empieza en 3 segundos" : (viewModel.scope == .active ? "Sin coincidencias" : "Historial vacío"))
+                    .font(.headline.weight(.bold))
 
-            Text(
-                viewModel.scope == .active
-                    ? "Agrega tu primera suscripción o carga ejemplos para explorar SubGuard."
-                    : "Las suscripciones pausadas, canceladas o archivadas aparecerán aquí."
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+                Text(
+                    subscriptions.isEmpty
+                        ? "Toca una plataforma popular para añadirla al instante o explora el catálogo completo."
+                        : "Prueba limpiando los filtros o agrega una nueva suscripción."
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            }
 
-            if viewModel.scope == .active && subscriptions.isEmpty {
-                HStack(spacing: 12) {
-                    Button("Agregar ahora") {
+            if subscriptions.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Accesos rápidos")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 8)], spacing: 8) {
+                        ForEach(ServiceCatalog.quickStartServices) { service in
+                            Button {
+                                HapticManager.selection()
+                                quickAddService = service
+                            } label: {
+                                HStack(spacing: 8) {
+                                    BrandBadge(iconName: service.iconName, color: Color(hex: service.colorHex), size: 30)
+                                    Text(service.name)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "plus")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(SubGuardTheme.accent)
+                                }
+                                .padding(8)
+                                .background(SubGuardTheme.secondarySurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("quickAdd_\(service.key)")
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button {
                         showAddFlow = true
+                    } label: {
+                        Label("Catálogo (90+)", systemImage: "square.grid.2x2")
+                            .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(SubGuardTheme.indigo)
 
-                    Button("Cargar ejemplos") {
+                    Button {
                         PreviewData.seedIfEmpty(into: modelContext)
                         HapticManager.notify(.success)
+                    } label: {
+                        Text("Ver ejemplos")
+                            .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
                 }
-                .padding(.top, 4)
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(28)
+        .padding(22)
         .background(SubGuardTheme.cardBackground(for: colorScheme), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(SubGuardTheme.cardBorder(for: colorScheme), lineWidth: 1)
         )
+        .accessibilityIdentifier("dashboardEmptyState")
     }
 
     @ViewBuilder

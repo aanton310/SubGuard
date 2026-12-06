@@ -27,6 +27,21 @@ jobs:
             HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           fi
 
+      - name: Verify AppIcon (1024x1024 No Alpha) & ServiceCatalog Count
+        run: |
+          ICON_PATH="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON_PATH"
+          python3 -c '
+          import subprocess, re
+          out = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"]).decode()
+          assert "pixelWidth: 1024" in out and "pixelHeight: 1024" in out, out
+          assert "hasAlpha: no" in out, out
+          text = open("Shared/Models/ServiceCatalog.swift").read()
+          count = len(re.findall(r"CatalogService\(", text))
+          print(f"ServiceCatalog entries: {count}")
+          assert count >= 80, f"Expected >= 80 services, got {count}"
+          '
+
       - name: Generate Xcode Project
         run: xcodegen generate
 
@@ -100,6 +115,21 @@ jobs:
           if ! command -v xcodegen >/dev/null 2>&1; then
             HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           fi
+
+      - name: Verify AppIcon (1024x1024 No Alpha) & ServiceCatalog Count
+        run: |
+          ICON_PATH="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON_PATH"
+          python3 -c '
+          import subprocess, re
+          out = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"]).decode()
+          assert "pixelWidth: 1024" in out and "pixelHeight: 1024" in out, out
+          assert "hasAlpha: no" in out, out
+          text = open("Shared/Models/ServiceCatalog.swift").read()
+          count = len(re.findall(r"CatalogService\(", text))
+          print(f"ServiceCatalog entries: {count}")
+          assert count >= 80, f"Expected >= 80 services, got {count}"
+          '
 
       - name: Generate Xcode Project
         run: xcodegen generate

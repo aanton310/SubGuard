@@ -23,7 +23,6 @@ struct HeroSummaryCard: View {
                     )
                 )
 
-            // Decorative subtle glow orbs
             Circle()
                 .fill(Color(hex: "#38BDF8").opacity(0.28))
                 .frame(width: 170, height: 170)
@@ -36,21 +35,23 @@ struct HeroSummaryCard: View {
                 .blur(radius: 34)
                 .offset(x: -115, y: 65)
 
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Gasto Mensual Estimado")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white.opacity(0.78))
                         Text(CurrencyConverter.format(monthlyTotal, currencyCode: primaryCurrencyCode))
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
                             .monospacedDigit()
+                            .minimumScaleFactor(0.75)
+                            .lineLimit(1)
                             .foregroundStyle(.white)
                             .contentTransition(.numericText())
                             .accessibilityIdentifier("heroMonthlyTotal")
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Menu {
                         ForEach(CurrencyCode.allCases) { currency in
@@ -87,40 +88,16 @@ struct HeroSummaryCard: View {
                 Divider()
                     .overlay(.white.opacity(0.16))
 
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Proyección Anual")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.72))
-                        Text(CurrencyConverter.format(yearlyTotal, currencyCode: primaryCurrencyCode))
-                            .font(.headline.weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .accessibilityIdentifier("heroYearlyTotal")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        yearlyColumn
+                        Spacer(minLength: 8)
+                        pillsRow
                     }
 
-                    Spacer()
-
-                    HStack(spacing: 6) {
-                        summaryPill(
-                            icon: "square.stack.3d.up.fill",
-                            text: "\(activeCount) activas",
-                            tint: .white.opacity(0.16)
-                        )
-                        if upcoming7DaysCount > 0 {
-                            summaryPill(
-                                icon: "bell.badge.fill",
-                                text: "\(upcoming7DaysCount) próx.",
-                                tint: Color(hex: "#38BDF8").opacity(0.32)
-                            )
-                        }
-                        if freeTrialCount > 0 {
-                            summaryPill(
-                                icon: "exclamationmark.triangle.fill",
-                                text: "\(freeTrialCount) trial",
-                                tint: Color.orange.opacity(0.38)
-                            )
-                        }
+                    VStack(alignment: .leading, spacing: 10) {
+                        yearlyColumn
+                        pillsRow
                     }
                 }
             }
@@ -134,12 +111,52 @@ struct HeroSummaryCard: View {
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.16), radius: 16, y: 8)
     }
 
+    private var yearlyColumn: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Proyección Anual")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.72))
+            Text(CurrencyConverter.format(yearlyTotal, currencyCode: primaryCurrencyCode))
+                .font(.headline.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("heroYearlyTotal")
+        }
+    }
+
+    private var pillsRow: some View {
+        HStack(spacing: 6) {
+            summaryPill(
+                icon: "square.stack.3d.up.fill",
+                text: "\(activeCount) activas",
+                tint: .white.opacity(0.16)
+            )
+            if upcoming7DaysCount > 0 {
+                summaryPill(
+                    icon: "bell.badge.fill",
+                    text: "\(upcoming7DaysCount) próx.",
+                    tint: Color(hex: "#38BDF8").opacity(0.32)
+                )
+            }
+            if freeTrialCount > 0 {
+                summaryPill(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "\(freeTrialCount) trial",
+                    tint: Color.orange.opacity(0.38)
+                )
+            }
+        }
+    }
+
     private func summaryPill(icon: String, text: String, tint: Color) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.caption2.weight(.bold))
             Text(text)
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8)

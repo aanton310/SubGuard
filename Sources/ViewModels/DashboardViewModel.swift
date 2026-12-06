@@ -23,11 +23,20 @@ enum DashboardScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+struct SaveToastState: Equatable {
+    let message: String
+    let isWarning: Bool
+    let showSettingsButton: Bool
+}
+
 @MainActor
 final class DashboardViewModel: ObservableObject {
     @Published var searchText = ""
     @Published var selectedCategory: ServiceCategory?
     @Published var scope: DashboardScope = .active
+    @Published var saveToast: SaveToastState?
+
+    private var toastDismissWorkItem: DispatchWorkItem?
 
     func activeSubscriptions(from all: [Subscription]) -> [Subscription] {
         all
@@ -41,23 +50,30 @@ final class DashboardViewModel: ObservableObject {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
+    func hasSampleSubscriptions(in all: [Subscription]) -> Bool {
+        all.contains(where: \.isSample)
+    }
+
     func filteredSubscriptions(from all: [Subscription]) -> [Subscription] {
         let base = scope == .active ? activeSubscriptions(from: all) : historySubscriptions(from: all)
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return base.filter { sub in
             let matchesCategory = selectedCategory == nil || sub.category == selectedCategory
-            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let matchesQuery = query.isEmpty || sub.name.localizedCaseInsensitiveContains(query)
             return matchesCategory && matchesQuery
         }
     }
 
     func totalMonthlySpend(from all: [Subscription], currencyCode: String) -> Double {
-        activeSubscriptions(from: all)
+        let raw = activeSubscriptions(from: all)
             .reduce(0.0) { $0 + $1.monthlyEquivalent(in: currencyCode) }
+        return CurrencyConverter.roundValue(raw, currencyCode: currencyCode)
     }
 
     func totalYearlySpend(from all: [Subscription], currencyCode: String) -> Double {
-        totalMonthlySpend(from: all, currencyCode: currencyCode) * 12.0
+        let raw = activeSubscriptions(from: all)
+            .reduce(0.0) { $0 + $1.yearlyEquivalent(in: currencyCode) }
+        return CurrencyConverter.roundValue(raw, currencyCode: currencyCode)
     }
 
     func upcomingCountWithin7Days(from all: [Subscription]) -> Int {
@@ -81,9 +97,10 @@ final class DashboardViewModel: ObservableObject {
                 .filter { $0.category == category }
                 .reduce(0.0) { $0 + $1.monthlyEquivalent(in: currencyCode) }
             guard sum > 0 else { return nil }
+            let roundedSum = CurrencyConverter.roundValue(sum, currencyCode: currencyCode)
             return CategorySpend(
                 category: category,
-                monthlyTotal: sum,
+                monthlyTotal: roundedSum,
                 percentage: (sum / total) * 100.0
             )
         }
@@ -119,7 +136,7 @@ final class DashboardViewModel: ObservableObject {
             return MonthlyProjectionPoint(
                 monthLabel: label,
                 date: monthDate,
-                projectedSpend: monthTotal
+                projectedSpend: CurrencyConverter.roundValue(monthTotal, currencyCode: currencyCode)
             )
         }
     }
@@ -131,7 +148,7 @@ final class DashboardViewModel: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
         Task {
             if newStatus == .active {
-                await NotificationManager.shared.scheduleNotifications(for: subscription)
+                _ = await NotificationManager.shared.scheduleNotifications(for: subscription)
             } else {
                 NotificationManager.shared.cancelNotifications(for: subscription.id)
             }
@@ -145,5 +162,60 @@ final class DashboardViewModel: ObservableObject {
         try? context.save()
         HapticManager.notify(.warning)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func clearSamples(from all: [Subscription], context: ModelContext) {
+        for sub in all where sub.isSample {
+            NotificationManager.shared.cancelNotifications(for: sub.id)
+            context.delete(sub)
+        }
+        try? context.save()
+        HapticManager.notify(.success)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func showConfirmationToast(for subscription: Subscription, outcome: NotificationScheduleOutcome) {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_ES")
+        formatter.dateFormat = "d MMM"
+
+        let targetDate = subscription.effectiveRenewalDate()
+        let dateStr = formatter.string(from: targetDate)
+        let timeStr = subscription.reminderTimeFormatted
+
+        let toast: SaveToastState
+        switch outcome {
+        case .permissionDenied:
+            toast = SaveToastState(
+                message: "Guardada. Activa notificaciones en Ajustes para recibir tu alerta de las \(timeStr).",
+                isWarning: true,
+                showSettingsButton: true
+            )
+        default:
+            toast = SaveToastState(
+                message: "Listo, te avisaremos el \(dateStr) a las \(timeStr)",
+                isWarning: false,
+                showSettingsButton: false
+            )
+        }
+
+        toastDismissWorkItem?.cancel()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            saveToast = toast
+        }
+        let work = DispatchWorkItem { [weak self] in
+            withAnimation(.easeOut(duration: 0.25)) {
+                self?.saveToast = nil
+            }
+        }
+        toastDismissWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: work)
+    }
+
+    func dismissToast() {
+        toastDismissWorkItem?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            saveToast = nil
+        }
     }
 }

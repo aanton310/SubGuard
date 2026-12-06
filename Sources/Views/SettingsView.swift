@@ -1,19 +1,26 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     @Query private var subscriptions: [Subscription]
 
     @Binding var primaryCurrencyCode: String
     @Binding var faceIDLockEnabled: Bool
     @Binding var iCloudSyncEnabled: Bool
+    @Binding var hasCompletedOnboarding: Bool
 
     @ObservedObject var lockManager: BiometricAuthManager
     @ObservedObject private var notificationManager = NotificationManager.shared
 
     @State private var feedbackMessage: String?
+    @State private var showSupportSheet = false
+
+    private var hasSampleItems: Bool {
+        subscriptions.contains(where: \.isSample)
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,7 +55,18 @@ struct SettingsView: View {
                         Text("Estado de permisos")
                         Spacer()
                         Text(notificationStatusLabel)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(notificationManager.authorizationStatus == .denied ? .red : .secondary)
+                    }
+
+                    if notificationManager.authorizationStatus == .denied,
+                       let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                        Button {
+                            openURL(settingsURL)
+                        } label: {
+                            Label("Abrir Ajustes del iPhone", systemImage: "gear")
+                                .foregroundStyle(.orange)
+                        }
+                        .accessibilityIdentifier("settingsOpenIOSNotificationSettingsButton")
                     }
 
                     Button {
@@ -89,15 +107,42 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("Datos de Demostración") {
+                Section("Guía y Datos") {
+                    Button {
+                        hasCompletedOnboarding = false
+                    } label: {
+                        Label("Repetir tutorial guiado", systemImage: "graduationcap.fill")
+                    }
+                    .accessibilityIdentifier("settingsReplayOnboardingButton")
+
                     Button {
                         PreviewData.seedIfEmpty(into: modelContext)
                         HapticManager.notify(.success)
-                        feedbackMessage = "Datos de ejemplo verificados."
+                        feedbackMessage = "Datos de ejemplo cargados."
                     } label: {
                         Label("Cargar suscripciones de ejemplo", systemImage: "sparkles")
                     }
                     .accessibilityIdentifier("settingsSeedDataButton")
+
+                    if hasSampleItems {
+                        Button(role: .destructive) {
+                            PreviewData.clearSampleSubscriptions(in: modelContext)
+                            HapticManager.notify(.success)
+                            feedbackMessage = "Ejemplos eliminados."
+                        } label: {
+                            Label("Borrar datos de ejemplo", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("settingsClearSamplesButton")
+                    }
+                }
+
+                Section("Soporte") {
+                    Button {
+                        showSupportSheet = true
+                    } label: {
+                        Label("¿Necesitas ayuda o tienes una sugerencia?", systemImage: "envelope.badge.fill")
+                    }
+                    .accessibilityIdentifier("settingsSupportButton")
                 }
 
                 Section {
@@ -126,6 +171,9 @@ struct SettingsView: View {
             .task {
                 await notificationManager.refreshAuthorizationStatus()
             }
+            .sheet(isPresented: $showSupportSheet) {
+                SupportSheetView()
+            }
         }
     }
 
@@ -137,6 +185,64 @@ struct SettingsView: View {
         case .ephemeral: return "Temporales"
         case .notDetermined: return "Sin solicitar"
         @unknown default: return "Desconocido"
+        }
+    }
+}
+
+private struct SupportSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Estamos aquí para ayudarte")
+                            .font(.headline.weight(.bold))
+                        Text("Gracias por apoyar SubGuard con tu compra única. Si falta una plataforma o tienes algún problema, escríbenos directamente antes de pedir un reembolso.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Contacto Directo") {
+                    Button {
+                        if let mailURL = URL(string: "mailto:soporte@subguard.app?subject=Soporte%20SubGuard%20iOS") {
+                            openURL(mailURL)
+                        }
+                    } label: {
+                        Label("Enviar correo a soporte@subguard.app", systemImage: "paperplane.fill")
+                    }
+                }
+
+                Section("Preguntas Rápidas") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("¿Cómo añado el Widget?")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Mantén pulsada la pantalla de inicio, toca '+' y busca SubGuard. Puedes elegir Pequeño, Mediano, Grande o Pantalla de Bloqueo.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("¿No llegan las alertas?")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Revisa en Ajustes del iPhone > Notificaciones > SubGuard que estén activas y sin modo No Molestar.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Soporte SubGuard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Listo") {
+                        dismiss()
+                    }
+                }
+            }
         }
     }
 }

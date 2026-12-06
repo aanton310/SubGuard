@@ -22,9 +22,10 @@ enum PreviewData {
                 customReminderMessage: "Revisar si cancelar antes de las 6 PM",
                 isFreeTrial: true,
                 status: .active,
-                category: .productivity,
+                category: .ai,
                 colorHex: "#10A37F",
-                iconName: "brain.head.profile"
+                iconName: "brain.head.profile",
+                isSample: true
             ),
             Subscription(
                 name: "Netflix",
@@ -41,7 +42,8 @@ enum PreviewData {
                 status: .active,
                 category: .streaming,
                 colorHex: "#E50914",
-                iconName: "play.rectangle.fill"
+                iconName: "play.rectangle.fill",
+                isSample: true
             ),
             Subscription(
                 name: "Spotify",
@@ -57,7 +59,8 @@ enum PreviewData {
                 status: .active,
                 category: .music,
                 colorHex: "#1DB954",
-                iconName: "waveform"
+                iconName: "waveform",
+                isSample: true
             ),
             Subscription(
                 name: "PlayStation Plus",
@@ -73,7 +76,8 @@ enum PreviewData {
                 status: .active,
                 category: .gaming,
                 colorHex: "#003791",
-                iconName: "playstation.logo"
+                iconName: "playstation.logo",
+                isSample: true
             ),
             Subscription(
                 name: "iCloud+",
@@ -89,7 +93,8 @@ enum PreviewData {
                 status: .active,
                 category: .productivity,
                 colorHex: "#3693F3",
-                iconName: "icloud.fill"
+                iconName: "icloud.fill",
+                isSample: true
             ),
             Subscription(
                 name: "Duolingo Super",
@@ -105,7 +110,8 @@ enum PreviewData {
                 status: .paused,
                 category: .fitness,
                 colorHex: "#58CC02",
-                iconName: "graduationcap.fill"
+                iconName: "graduationcap.fill",
+                isSample: true
             ),
             Subscription(
                 name: "Max (HBO)",
@@ -121,7 +127,8 @@ enum PreviewData {
                 status: .cancelled,
                 category: .streaming,
                 colorHex: "#002BE7",
-                iconName: "sparkles.tv.fill"
+                iconName: "sparkles.tv.fill",
+                isSample: true
             )
         ]
     }
@@ -133,6 +140,18 @@ enum PreviewData {
         guard existingCount == 0 else { return }
         for item in sampleSubscriptions() {
             context.insert(item)
+        }
+        try? context.save()
+    }
+
+    @MainActor
+    static func clearSampleSubscriptions(in context: ModelContext) {
+        let descriptor = FetchDescriptor<Subscription>(
+            predicate: #Predicate { $0.isSample == true }
+        )
+        let samples = (try? context.fetch(descriptor)) ?? []
+        for item in samples {
+            context.delete(item)
         }
         try? context.save()
     }

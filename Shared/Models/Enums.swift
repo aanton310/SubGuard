@@ -5,19 +5,23 @@ enum ServiceCategory: String, CaseIterable, Codable, Identifiable {
     case streaming
     case music
     case gaming
+    case ai
     case productivity
     case fitness
+    case shopping
     case other
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .streaming: return "Streaming"
+        case .streaming: return "Streaming y TV"
         case .music: return "Música y Audio"
-        case .gaming: return "Gaming"
-        case .productivity: return "Productividad e IA"
-        case .fitness: return "Fitness y Salud"
+        case .gaming: return "Videojuegos"
+        case .ai: return "IA y Desarrollo"
+        case .productivity: return "Nube y Productividad"
+        case .fitness: return "Fitness y Bienestar"
+        case .shopping: return "Compras y Estilo"
         case .other: return "Otros"
         }
     }
@@ -27,8 +31,10 @@ enum ServiceCategory: String, CaseIterable, Codable, Identifiable {
         case .streaming: return "Streaming"
         case .music: return "Música"
         case .gaming: return "Gaming"
-        case .productivity: return "IA & Prod"
+        case .ai: return "IA & Dev"
+        case .productivity: return "Nube"
         case .fitness: return "Fitness"
+        case .shopping: return "Compras"
         case .other: return "Otros"
         }
     }
@@ -38,8 +44,10 @@ enum ServiceCategory: String, CaseIterable, Codable, Identifiable {
         case .streaming: return "play.tv.fill"
         case .music: return "headphones"
         case .gaming: return "gamecontroller.fill"
-        case .productivity: return "sparkles"
+        case .ai: return "brain.head.profile"
+        case .productivity: return "icloud.fill"
         case .fitness: return "figure.run"
+        case .shopping: return "bag.fill"
         case .other: return "square.grid.2x2.fill"
         }
     }
@@ -49,8 +57,10 @@ enum ServiceCategory: String, CaseIterable, Codable, Identifiable {
         case .streaming: return Color(hex: "#E50914")
         case .music: return Color(hex: "#1DB954")
         case .gaming: return Color(hex: "#5865F2")
+        case .ai: return Color(hex: "#10A37F")
         case .productivity: return Color(hex: "#0EA5E9")
         case .fitness: return Color(hex: "#F97316")
+        case .shopping: return Color(hex: "#EC4899")
         case .other: return Color(hex: "#8B5CF6")
         }
     }
@@ -96,8 +106,8 @@ enum BillingCycle: String, CaseIterable, Codable, Identifiable {
         case .semiannual: return 1.0 / 6.0
         case .yearly: return 1.0 / 12.0
         case .custom:
-            let safeDays = max(customDays, 1)
-            return 30.4375 / Double(safeDays)
+            let safeDays = Double(max(customDays, 1))
+            return (365.0 / safeDays) / 12.0
         }
     }
 
@@ -234,6 +244,10 @@ enum CurrencyCode: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var usesZeroDecimals: Bool {
+        self == .cop || self == .clp
+    }
+
     /// Units of this currency per 1 USD (offline fallback for consistent multi-currency totals).
     var ratePerUSD: Double {
         switch self {
@@ -250,21 +264,45 @@ enum CurrencyCode: String, CaseIterable, Codable, Identifiable {
 }
 
 enum CurrencyConverter {
+    private static let twoDecimalFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        return f
+    }()
+
+    private static let zeroDecimalFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = 0
+        return f
+    }()
+
     static func convert(_ amount: Double, from sourceCode: String, to targetCode: String) -> Double {
         if sourceCode == targetCode { return amount }
         let source = CurrencyCode(rawValue: sourceCode) ?? .usd
         let target = CurrencyCode(rawValue: targetCode) ?? .usd
         let inUSD = amount / source.ratePerUSD
-        return inUSD * target.ratePerUSD
+        return roundValue(inUSD * target.ratePerUSD, currencyCode: targetCode)
+    }
+
+    static func roundValue(_ value: Double, currencyCode: String) -> Double {
+        let currency = CurrencyCode(rawValue: currencyCode) ?? .usd
+        if currency.usesZeroDecimals {
+            return value.rounded()
+        }
+        return (value * 100.0).rounded() / 100.0
     }
 
     static func format(_ amount: Double, currencyCode: String) -> String {
         let currency = CurrencyCode(rawValue: currencyCode) ?? .usd
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = (currency == .cop || currency == .clp) ? 0 : 2
-        formatter.maximumFractionDigits = (currency == .cop || currency == .clp) ? 0 : 2
-        let numberString = formatter.string(from: NSNumber(value: amount)) ?? String(format: "%.2f", amount)
+        let rounded = roundValue(amount, currencyCode: currencyCode)
+        let formatter = currency.usesZeroDecimals ? zeroDecimalFormatter : twoDecimalFormatter
+        let numberString = formatter.string(from: NSNumber(value: rounded)) ?? String(format: "%.2f", rounded)
         return "\(currency.symbol)\(numberString)"
     }
 }

@@ -2,17 +2,18 @@ import SwiftUI
 
 struct ServiceCatalogView: View {
     let defaultCurrencyCode: String
-    let onSaved: () -> Void
+    let onSaved: (Subscription, NotificationScheduleOutcome) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @State private var searchText = ""
 
     private var filteredCategories: [(ServiceCategory, [CatalogService])] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return ServiceCategory.allCases.compactMap { category in
             let items = ServiceCatalog.services(in: category).filter {
-                query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
+                query.isEmpty
+                    || $0.name.localizedCaseInsensitiveContains(query)
+                    || category.displayName.localizedCaseInsensitiveContains(query)
             }
             return items.isEmpty ? nil : (category, items)
         }
@@ -32,9 +33,9 @@ struct ServiceCatalogView: View {
                     HStack(spacing: 14) {
                         BrandBadge(iconName: "wand.and.stars", color: SubGuardTheme.indigo, size: 44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Servicio Personalizado")
+                            Text("Crear suscripción personalizada")
                                 .font(.headline.weight(.semibold))
-                            Text("Elige nombre, color personalizado, icono y ciclo")
+                            Text("Nombre libre, ColorPicker, búsqueda de iconos y ciclo a medida")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -57,8 +58,13 @@ struct ServiceCatalogView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 BrandBadge(iconName: service.iconName, color: Color(hex: service.colorHex), size: 38)
-                                Text(service.name)
-                                    .font(.body.weight(.medium))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(service.name)
+                                        .font(.body.weight(.medium))
+                                    Text(service.suggestedCycle.displayName)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Spacer()
                                 Text(
                                     CurrencyConverter.format(

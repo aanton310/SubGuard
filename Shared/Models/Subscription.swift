@@ -24,6 +24,7 @@ final class Subscription {
     var notes: String = ""
     var createdAt: Date = Date()
     var calendarEventIdentifier: String?
+    var isSample: Bool = false
 
     init(
         id: UUID = UUID(),
@@ -45,7 +46,8 @@ final class Subscription {
         iconName: String = "creditcard.fill",
         notes: String = "",
         createdAt: Date = Date(),
-        calendarEventIdentifier: String? = nil
+        calendarEventIdentifier: String? = nil,
+        isSample: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -69,6 +71,7 @@ final class Subscription {
         self.notes = notes
         self.createdAt = createdAt
         self.calendarEventIdentifier = calendarEventIdentifier
+        self.isSample = isSample
     }
 
     var billingCycle: BillingCycle {

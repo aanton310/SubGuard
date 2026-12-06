@@ -27,7 +27,7 @@ struct SubscriptionRowCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 13) {
+            HStack(spacing: 12) {
                 badgeView
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -36,9 +36,10 @@ struct SubscriptionRowCard: View {
                             .font(.system(.headline, design: .rounded).weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
 
                         if subscription.isFreeTrial {
-                            Text("PRUEBA GRATIS")
+                            Text("TRIAL")
                                 .font(.system(size: 9, weight: .heavy, design: .rounded))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
@@ -51,43 +52,50 @@ struct SubscriptionRowCard: View {
                                     ),
                                     in: Capsule()
                                 )
+                                .fixedSize()
                         }
                     }
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Text(subscription.category.shortName)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Text("·")
                             .foregroundStyle(.tertiary)
                         Text(subscription.billingCycle.displayName)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         if subscription.status == .active {
                             Text("·")
                                 .foregroundStyle(.tertiary)
                             Text(subscription.reminderTimeFormatted)
                                 .font(.caption2)
+                                .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
                     }
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(subscription.formattedPrice)
                         .font(.system(.headline, design: .rounded).weight(.bold))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
 
                     Text(subscription.countdownLabel())
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(urgencyColor)
+                        .lineLimit(1)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(urgencyColor.opacity(0.14), in: Capsule())
                 }
+                .layoutPriority(1)
             }
 
             if subscription.status == .active {

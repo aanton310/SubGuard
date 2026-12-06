@@ -6,13 +6,21 @@ struct AddEditSubscriptionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @StateObject private var viewModel: SubscriptionFormViewModel
-    let onSaved: () -> Void
+    @State private var iconSearchText = ""
+    @State private var isSaving = false
+    let onSaved: (Subscription, NotificationScheduleOutcome) -> Void
+
+    private var filteredIcons: [String] {
+        let q = iconSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return ServiceCatalog.customIcons }
+        return ServiceCatalog.customIcons.filter { $0.localizedCaseInsensitiveContains(q) }
+    }
 
     init(
         subscription: Subscription? = nil,
         initialCatalogService: CatalogService? = nil,
         defaultCurrencyCode: String = "USD",
-        onSaved: @escaping () -> Void
+        onSaved: @escaping (Subscription, NotificationScheduleOutcome) -> Void
     ) {
         let vm = SubscriptionFormViewModel(
             subscription: subscription,
@@ -44,28 +52,34 @@ struct AddEditSubscriptionView: View {
 
                 ColorPicker("Color de marca", selection: $viewModel.brandColor, supportsOpacity: false)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(ServiceCatalog.customIcons, id: \.self) { icon in
-                            Button {
-                                viewModel.iconName = icon
-                                HapticManager.selection()
-                            } label: {
-                                Image(systemName: icon)
-                                    .font(.body.weight(.semibold))
-                                    .frame(width: 36, height: 36)
-                                    .background(
-                                        viewModel.iconName == icon
-                                            ? viewModel.brandColor
-                                            : SubGuardTheme.secondarySurface(for: colorScheme),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    )
-                                    .foregroundStyle(viewModel.iconName == icon ? .white : .primary)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Filtrar iconos (ej. film, heart, cloud...)", text: $iconSearchText)
+                        .font(.caption)
+                        .textFieldStyle(.roundedBorder)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(filteredIcons, id: \.self) { icon in
+                                Button {
+                                    viewModel.iconName = icon
+                                    HapticManager.selection()
+                                } label: {
+                                    Image(systemName: icon)
+                                        .font(.body.weight(.semibold))
+                                        .frame(width: 36, height: 36)
+                                        .background(
+                                            viewModel.iconName == icon
+                                                ? viewModel.brandColor
+                                                : SubGuardTheme.secondarySurface(for: colorScheme),
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        )
+                                        .foregroundStyle(viewModel.iconName == icon ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 4)
                 }
             }
 
@@ -183,12 +197,17 @@ struct AddEditSubscriptionView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Guardar") {
-                    _ = viewModel.save(into: modelContext)
-                    onSaved()
-                    dismiss()
+                    guard !isSaving else { return }
+                    isSaving = true
+                    Task {
+                        let (sub, outcome) = await viewModel.save(into: modelContext)
+                        isSaving = false
+                        onSaved(sub, outcome)
+                        dismiss()
+                    }
                 }
                 .fontWeight(.bold)
-                .disabled(!viewModel.isValid)
+                .disabled(!viewModel.isValid || isSaving)
                 .accessibilityIdentifier("saveSubscriptionButton")
             }
         }

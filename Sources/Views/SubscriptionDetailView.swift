@@ -5,6 +5,7 @@ struct SubscriptionDetailView: View {
     let primaryCurrencyCode: String
     var namespace: Namespace.ID
     let onUpdateStatus: (SubscriptionStatus) -> Void
+    let onEdited: (Subscription, NotificationScheduleOutcome) -> Void
     let onDelete: () -> Void
     let onClose: () -> Void
 
@@ -39,7 +40,7 @@ struct SubscriptionDetailView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.bottom, 96)
             }
         }
         .sheet(isPresented: $showEditSheet) {
@@ -47,8 +48,9 @@ struct SubscriptionDetailView: View {
                 AddEditSubscriptionView(
                     subscription: subscription,
                     defaultCurrencyCode: primaryCurrencyCode
-                ) {
+                ) { editedSub, outcome in
                     showEditSheet = false
+                    onEdited(editedSub, outcome)
                 }
             }
         }
@@ -188,13 +190,15 @@ struct SubscriptionDetailView: View {
                     .foregroundStyle(SubGuardTheme.accent)
             }
 
-            HStack(spacing: 6) {
-                ForEach(subscription.reminderLeadTimes) { lead in
-                    Text(lead.displayName)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(SubGuardTheme.secondarySurface(for: colorScheme), in: Capsule())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(subscription.reminderLeadTimes) { lead in
+                        Text(lead.displayName)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(SubGuardTheme.secondarySurface(for: colorScheme), in: Capsule())
+                    }
                 }
             }
 

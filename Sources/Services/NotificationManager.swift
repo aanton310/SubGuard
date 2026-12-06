@@ -1,6 +1,13 @@
 import Foundation
 import UserNotifications
 
+enum NotificationScheduleOutcome: Equatable {
+    case scheduled(nextFireDate: Date?)
+    case permissionDenied
+    case skippedForTesting
+    case inactive
+}
+
 @MainActor
 final class NotificationManager: ObservableObject {
     static let shared = NotificationManager()
@@ -8,6 +15,13 @@ final class NotificationManager: ObservableObject {
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
     private let center = UNUserNotificationCenter.current()
+
+    private var isUITesting: Bool {
+        let args = CommandLine.arguments
+        return args.contains("--uitesting")
+            || args.contains("-uitesting")
+            || args.contains("--uitesting-clean")
+    }
 
     private init() {}
 
@@ -18,6 +32,9 @@ final class NotificationManager: ObservableObject {
 
     @discardableResult
     func requestAuthorization() async -> Bool {
+        if isUITesting {
+            return true
+        }
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
             await refreshAuthorizationStatus()
@@ -39,22 +56,28 @@ final class NotificationManager: ObservableObject {
         }
     }
 
-    func scheduleNotifications(for subscription: Subscription) async {
+    @discardableResult
+    func scheduleNotifications(for subscription: Subscription) async -> NotificationScheduleOutcome {
         cancelNotifications(for: subscription.id)
-        guard subscription.status == .active else { return }
+        guard subscription.status == .active else { return .inactive }
+
+        if isUITesting {
+            return .skippedForTesting
+        }
 
         let settings = await center.notificationSettings()
         authorizationStatus = settings.authorizationStatus
         if settings.authorizationStatus == .notDetermined {
             let granted = await requestAuthorization()
-            guard granted else { return }
+            guard granted else { return .permissionDenied }
         } else if settings.authorizationStatus == .denied {
-            return
+            return .permissionDenied
         }
 
         let cal = Calendar.current
         let renewalDate = subscription.effectiveRenewalDate()
         let now = Date()
+        var earliestFireDate: Date?
 
         for leadTime in subscription.reminderLeadTimes {
             guard let targetDay = cal.date(byAdding: .day, value: -leadTime.rawValue, to: renewalDate) else {
@@ -68,6 +91,10 @@ final class NotificationManager: ObservableObject {
 
             guard let fireDate = cal.date(from: components), fireDate > now else {
                 continue
+            }
+
+            if earliestFireDate == nil || fireDate < earliestFireDate! {
+                earliestFireDate = fireDate
             }
 
             let content = UNMutableNotificationContent()
@@ -87,15 +114,18 @@ final class NotificationManager: ObservableObject {
 
             try? await center.add(request)
         }
+
+        return .scheduled(nextFireDate: earliestFireDate)
     }
 
     func rescheduleAll(subscriptions: [Subscription]) async {
         for sub in subscriptions {
-            await scheduleNotifications(for: sub)
+            _ = await scheduleNotifications(for: sub)
         }
     }
 
     func scheduleTestNotification() async -> Bool {
+        if isUITesting { return true }
         let settings = await center.notificationSettings()
         if settings.authorizationStatus == .notDetermined {
             _ = await requestAuthorization()

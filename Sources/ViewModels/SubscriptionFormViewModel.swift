@@ -56,6 +56,7 @@ final class SubscriptionFormViewModel: ObservableObject {
         serviceKey = service.key
         name = service.name
         category = service.category
+        billingCycle = service.suggestedCycle
         brandColor = Color(hex: service.colorHex)
         iconName = service.iconName
         let convertedPrice = CurrencyConverter.convert(service.defaultPriceUSD, from: "USD", to: currencyCode)
@@ -65,7 +66,12 @@ final class SubscriptionFormViewModel: ObservableObject {
 
     var parsedPrice: Double {
         let normalized = priceText.replacingOccurrences(of: ",", with: ".")
-        return Double(normalized) ?? 0.0
+        return max(Double(normalized) ?? 0.0, 0.0)
+    }
+
+    var estimatedYearlyInSelectedCurrency: Double {
+        let monthly = parsedPrice * billingCycle.monthlyMultiplier(customDays: customIntervalDays)
+        return CurrencyConverter.roundValue(monthly * 12.0, currencyCode: currencyCode)
     }
 
     var isValid: Bool {
@@ -94,7 +100,7 @@ final class SubscriptionFormViewModel: ObservableObject {
         return "Tu suscripción a \(displayName) se renovará por \(formatted)."
     }
 
-    func save(into context: ModelContext) -> Subscription {
+    func save(into context: ModelContext) async -> (Subscription, NotificationScheduleOutcome) {
         let cal = Calendar.current
         let hour = cal.component(.hour, from: reminderTime)
         let minute = cal.component(.minute, from: reminderTime)
@@ -120,6 +126,7 @@ final class SubscriptionFormViewModel: ObservableObject {
             existing.colorHex = hex
             existing.iconName = iconName
             existing.notes = notes
+            existing.isSample = false
             target = existing
         } else {
             let newSub = Subscription(
@@ -139,19 +146,19 @@ final class SubscriptionFormViewModel: ObservableObject {
                 category: category,
                 colorHex: hex,
                 iconName: iconName,
-                notes: notes
+                notes: notes,
+                isSample: false
             )
             context.insert(newSub)
             target = newSub
+            ReviewPromptService.recordSubscriptionCreated()
         }
 
         try? context.save()
         HapticManager.notify(.success)
         WidgetCenter.shared.reloadAllTimelines()
 
-        Task {
-            await NotificationManager.shared.scheduleNotifications(for: target)
-        }
-        return target
+        let outcome = await NotificationManager.shared.scheduleNotifications(for: target)
+        return (target, outcome)
     }
 }
